@@ -37,6 +37,79 @@ body {
   margin: 0;
 }
 
+.auth-card > .platform-brand {
+  margin-bottom: 1.5rem;
+}
+
+.platform-brand {
+  display: inline-flex;
+  width: max-content;
+  align-items: center;
+  gap: 0.625rem;
+  color: #17221d;
+}
+
+.platform-brand__mark {
+  position: relative;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+}
+
+.platform-brand__mark::before,
+.platform-brand__mark::after,
+.platform-brand__frame,
+.platform-brand__frame::after {
+  position: absolute;
+}
+
+.platform-brand__mark::before {
+  content: "";
+  inset: 3% 57% 5% 1%;
+  background: currentColor;
+  clip-path: polygon(39% 0, 67% 0, 67% 25%, 100% 25%, 100% 40%, 67% 40%, 67% 53%, 100% 46%, 100% 61%, 67% 68%, 67% 89%, 58% 100%, 6% 100%, 6% 85%, 39% 85%, 39% 74%, 0 83%, 0 66%, 39% 58%, 39% 40%, 0 40%, 0 25%, 39% 25%);
+}
+
+.platform-brand__mark::after {
+  content: "";
+  inset: 3% 13% 69% 58%;
+  background: currentColor;
+  clip-path: polygon(42% 0, 100% 0, 58% 100%, 0 100%);
+}
+
+.platform-brand__frame {
+  inset: 25% 2% 5% 47%;
+  border: 0.15rem solid currentColor;
+}
+
+.platform-brand__frame::after {
+  content: "";
+  inset: calc(50% - 1px) 16% auto;
+  height: 2px;
+  background: #c43d30;
+}
+
+.platform-brand__type {
+  display: grid;
+  gap: 0.1875rem;
+  font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+}
+
+.platform-brand__type strong {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: 0.095em;
+}
+
+.platform-brand__type > span {
+  color: #57645d;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.075em;
+}
+
 .auth-card__description {
   margin: 0.8rem 0 1.5rem;
   color: #66736b;
@@ -103,6 +176,19 @@ body {
 
 .dashboard-header h1 {
   margin: 0;
+}
+
+.dashboard-header__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.dashboard-header__identity h1 {
+  border-inline-start: 1px solid #dfe6df;
+  padding-inline-start: 1rem;
+  font-size: 1.25rem;
 }
 
 .dashboard-account {

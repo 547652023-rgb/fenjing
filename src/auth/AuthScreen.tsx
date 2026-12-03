@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { PlatformBrand } from "../components/PlatformBrand";
 import { GatewayError, type StoryboardGateway } from "../data/gateway";
 
 type AuthScreenProps = {
@@ -62,7 +63,7 @@ export function AuthScreen({ gateway }: AuthScreenProps) {
   return (
     <main className="auth-shell">
       <section className="auth-card">
-        <p className="project-header__eyebrow">Storyboard Workbench</p>
+        <PlatformBrand />
         <h1>{mode === "login" ? "登录分镜工作台" : "注册分镜工作台"}</h1>
         <p className="auth-card__description">
           登录后可创建多个项目，并邀请成员实时共同编辑。

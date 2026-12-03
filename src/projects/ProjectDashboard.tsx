@@ -17,6 +17,7 @@ import type {
   StoryboardTemplate,
 } from "../domain/models";
 import { projectToTemplateSnapshot } from "../domain/templates";
+import { PlatformBrand } from "../components/PlatformBrand";
 import { LocalImportPrompt } from "../migration/LocalImportPrompt";
 import {
   ProjectHomeSidebar,
@@ -535,7 +536,10 @@ export function ProjectDashboard({
     <main className="dashboard-shell studio-shell">
       <header className="dashboard-header">
         <div>
-          <h1>我的项目</h1>
+          <div className="dashboard-header__identity">
+            <PlatformBrand />
+            <h1>我的项目</h1>
+          </div>
           <p>从项目档案到最终分镜，一切都在场。</p>
         </div>
         <div className="dashboard-account">
