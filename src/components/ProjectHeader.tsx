@@ -1,20 +1,21 @@
 import type { SaveState } from "../domain/models";
 
 type ProjectHeaderProps = {
+  onBack: () => void;
+  children: React.ReactNode;
   title: string;
   onTitleChange: (title: string) => void;
   saveStatus: SaveState;
 };
 
-export function ProjectHeader({ title, onTitleChange, saveStatus }: ProjectHeaderProps) {
+export function ProjectHeader({ title, onTitleChange, saveStatus, onBack, children }: ProjectHeaderProps) {
   return (
     <header className="project-header">
-      <div>
-        <p className="project-header__eyebrow">Storyboard Workbench</p>
-        <h1>分镜工作台</h1>
-      </div>
+      <button className="project-back" type="button" onClick={onBack}>
+        <span aria-hidden="true">←</span> 返回项目
+      </button>
+      <h1>分镜工作台</h1>
       <label className="project-title">
-        <span>项目名称</span>
         <input
           aria-label="项目名称"
           value={title}
@@ -34,6 +35,7 @@ export function ProjectHeader({ title, onTitleChange, saveStatus }: ProjectHeade
                   ? "内容已被其他成员更新"
                   : "保存失败，请检查网络后重试"}
       </p>
+      {children}
     </header>
   );
 }

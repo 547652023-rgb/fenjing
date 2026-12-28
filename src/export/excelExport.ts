@@ -92,6 +92,7 @@ function createBrowserImageCanvas(width: number, height: number): HTMLCanvasElem
 async function loadRemoteImage(
   url: string,
   dependencies: XlsxImageLoadDependencies = {},
+  background?: string,
 ): Promise<LoadedImage> {
   const fetchImage = dependencies.fetch ?? fetch;
   const response = await fetchImage(url);
@@ -100,7 +101,7 @@ async function loadRemoteImage(
   }
   const blob = await response.blob();
   const extension = imageExtension(response.headers.get("content-type") || blob.type, url);
-  if (extension) return { bytes: await blobBytes(blob), extension };
+  if (extension && !background) return { bytes: await blobBytes(blob), extension };
 
   const decodeImage = dependencies.createImageBitmap ?? createImageBitmap;
   const createCanvas = dependencies.createCanvas ?? createBrowserImageCanvas;
@@ -113,6 +114,10 @@ async function loadRemoteImage(
     canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas 2D context is unavailable");
+    if (background) {
+      context.fillStyle = background;
+      context.fillRect(0, 0, width, height);
+    }
     context.drawImage(bitmap, 0, 0, width, height);
     return canvasPng(canvas);
   } finally {
@@ -188,7 +193,7 @@ function workbookRelationshipsXml(): string {
 
 function stylesXml(): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="4"><font><sz val="10"/><name val="Microsoft YaHei"/><family val="2"/></font><font><b/><sz val="18"/><name val="Microsoft YaHei"/><family val="2"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="10"/><name val="Microsoft YaHei"/><family val="2"/></font><font><sz val="10"/><name val="Microsoft YaHei"/><family val="2"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF000000"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF8C8C8C"/></left><right style="thin"><color rgb="FF8C8C8C"/></right><top style="thin"><color rgb="FF8C8C8C"/></top><bottom style="thin"><color rgb="FF8C8C8C"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="4"><font><sz val="10"/><name val="Microsoft YaHei"/><family val="2"/></font><font><b/><sz val="18"/><name val="Microsoft YaHei"/><family val="2"/></font><font><b/><color rgb="FF222623"/><sz val="10"/><name val="Microsoft YaHei"/><family val="2"/></font><font><sz val="10"/><name val="Microsoft YaHei"/><family val="2"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEDEEEA"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFC5C9C4"/></left><right style="thin"><color rgb="FFC5C9C4"/></right><top style="thin"><color rgb="FFC5C9C4"/></top><bottom style="thin"><color rgb="FFC5C9C4"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" indent="1" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 }
 
 function worksheetXml(model: ExportModel, failedCells: Set<string>, hasLogo: boolean): string {
@@ -196,7 +201,7 @@ function worksheetXml(model: ExportModel, failedCells: Set<string>, hasLogo: boo
   const metadataRows = HEADER_ROWS - 1;
   const lastRow = Math.max(metadataRows + 1, model.rows.length + metadataRows + 1);
   const columns = model.fields.map((field, index) =>
-    `<col min="${index + 1}" max="${index + 1}" width="${field.type === "image" ? 32 : 18}" customWidth="1"/>`,
+    `<col min="${index + 1}" max="${index + 1}" width="${field.type === "image" ? 32 : field.id === "content" ? 38 : field.type === "number" ? 12 : 18}" customWidth="1"/>`,
   ).join("");
   const header = model.fields.map((field, index) => inlineCell(index, metadataRows + 1, field.label, 1)).join("");
   const metadata = [
@@ -214,14 +219,14 @@ function worksheetXml(model: ExportModel, failedCells: Set<string>, hasLogo: boo
         const failed = failedCells.has(`${rowIndex}:${columnIndex}`);
         return inlineCell(columnIndex, excelRow, failed ? "图片加载失败" : "", 3);
       }
-      return inlineCell(columnIndex, excelRow, cell?.text ?? "", 3);
+      return inlineCell(columnIndex, excelRow, cell?.text ?? "", field.type === "number" || field.type === "singleSelect" ? 3 : 4);
     }).join("");
     const height = hasImageCell ? ` ht="${Math.min(400, imageCount * 80)}" customHeight="1"` : "";
     return `<row r="${excelRow}"${height}>${cells}</row>`;
   }).join("");
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastColumn}${lastRow}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A5" sqref="A5"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${columns}</cols><sheetData><row r="1" ht="30" customHeight="1">${metadata[0]}</row><row r="2">${metadata[1]}</row><row r="3">${metadata[2]}</row><row r="4" ht="34" customHeight="1">${header}</row>${rows}</sheetData><pageMargins left="0.3" right="0.3" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/><drawing r:id="rId1"/>${hasLogo ? '<headerFooter><oddHeader>&amp;R&amp;G</oddHeader></headerFooter><legacyDrawingHF r:id="rId2"/>' : ""}</worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastColumn}${lastRow}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A5" sqref="A5"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>${columns}</cols><sheetData><row r="1" ht="30" customHeight="1">${metadata[0]}</row><row r="2">${metadata[1]}</row><row r="3">${metadata[2]}</row><row r="4" ht="26" customHeight="1">${header}</row>${rows}</sheetData>${model.fields.length > 1 ? `<mergeCells count="3">${[1, 2, 3].map(row => `<mergeCell ref="A${row}:${lastColumn}${row}"/>`).join("")}</mergeCells>` : ""}<pageMargins left="0.3" right="0.3" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0"/><drawing r:id="rId1"/>${hasLogo ? '<headerFooter><oddHeader>&amp;R&amp;G</oddHeader></headerFooter><legacyDrawingHF r:id="rId2"/>' : ""}</worksheet>`;
 }
 
 function worksheetRelationshipsXml(hasLogo: boolean): string {
@@ -271,7 +276,9 @@ export async function buildXlsxPackage(
   const imageLoader = loadImage ?? ((url: string) => loadRemoteImage(url, imageDependencies));
   let logo: EmbeddedImage | undefined;
   if (options.logo) {
-    const loaded = await imageLoader(options.logo.url);
+    const loaded = loadImage
+      ? await loadImage(options.logo.url)
+      : await loadRemoteImage(options.logo.url, imageDependencies, options.logo.background);
     logo = { ...loaded, relationshipId: "rId1", mediaName: `logo.${loaded.extension}` };
   }
 

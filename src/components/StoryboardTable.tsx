@@ -30,6 +30,7 @@ export type StoryboardImageActions = {
 type StoryboardTableProps = {
   project: StoryboardProject;
   onChange: (update: ProjectUpdate) => void;
+  tools?: React.ReactNode;
   imageActions?: StoryboardImageActions;
 };
 
@@ -66,19 +67,17 @@ function inputTypeFor(field: FieldDefinition): "date" | "number" | "text" {
 }
 
 function columnWidth(field: FieldDefinition): string {
-  if (field.id === "frame") {
-    return "20rem";
-  }
-
-  const typeMinimum = field.type === "image" ? 18 : field.type === "number" ? 10 : 14;
-  return `${Math.max(typeMinimum, field.label.length * 2 + 4)}rem`;
+  if (field.id === "shotNumber") return "4rem";
+  if (field.id === "content") return "19rem";
+  const minimum = field.type === "image" ? 14 : field.type === "number" ? 6 : field.type === "singleSelect" ? 7 : 11;
+  return `${Math.max(minimum, field.label.length + 3)}rem`;
 }
 
 function maxImagesFor(field: FieldDefinition): number {
   return field.id === "frame" || field.id === "reference" ? 5 : 1;
 }
 
-export function StoryboardTable({ project, onChange, imageActions }: StoryboardTableProps) {
+export function StoryboardTable({ project, onChange, imageActions, tools }: StoryboardTableProps) {
   const [draggedShotId, setDraggedShotId] = useState<string | null>(null);
   const visibleFields = project.fields
     .filter((field) => field.visible)
@@ -105,8 +104,10 @@ export function StoryboardTable({ project, onChange, imageActions }: StoryboardT
     <section className="storyboard-panel" aria-label="分镜表格区域">
       <div className="storyboard-toolbar">
         <p>{project.shots.length} 个镜头</p>
+        <span>{project.aspectRatio || "16:9"}</span>
+        {tools}
         <button type="button" onClick={() => onChange(addShot(project))}>
-          新增镜头
+          <span aria-hidden="true">＋</span> 新增镜头
         </button>
       </div>
       {Array.from(lists, ([fieldId, { id, values }]) => (

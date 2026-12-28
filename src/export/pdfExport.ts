@@ -75,7 +75,9 @@ function imageRowHeight(row: ExportRow, fields: FieldDefinition[]): number {
 function fieldWeights(fields: FieldDefinition[]): number[] {
   return fields.map((field) => {
     if (field.type === "image") return 2.4;
-    if (field.type === "number" || field.type === "date") return 0.75;
+    if (field.id === "content") return 2.2;
+    if (field.id === "shotNumber") return 0.8;
+    if (field.type === "number" || field.type === "date") return 1.15;
     return 1.25;
   });
 }
@@ -201,8 +203,9 @@ export function buildPdfLayout(
 
 function createBrowserCanvas(width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = width * 2;
+  canvas.height = height * 2;
+  canvas.getContext("2d")?.scale(2, 2);
   return canvas;
 }
 
@@ -217,18 +220,33 @@ function drawTextLines(
   lines: string[],
   x: number,
   y: number,
+  width: number,
+  height: number,
+  centered: boolean,
 ): void {
-  context.fillStyle = "#111827";
+  context.fillStyle = "#222623";
   context.font = BODY_FONT;
-  context.textAlign = "left";
+  context.textAlign = centered ? "center" : "left";
   context.textBaseline = "top";
   lines.forEach((line, index) => {
     context.fillText(
       line,
-      x + TEXT_PADDING,
-      y + TEXT_PADDING + index * TEXT_LINE_HEIGHT,
+      x + (centered ? width / 2 : TEXT_PADDING),
+      y + (height - lines.length * TEXT_LINE_HEIGHT) / 2 + index * TEXT_LINE_HEIGHT,
+      Math.max(1, width - TEXT_PADDING * 2),
     );
   });
+}
+
+function drawContained(
+  context: CanvasRenderingContext2D, image: CanvasImageSource,
+  x: number, y: number, width: number, height: number,
+) {
+  const w = ("width" in image && Number(image.width)) || width;
+  const h = ("height" in image && Number(image.height)) || height;
+  const scale = Math.min(width / w, height / h);
+  context.drawImage(image, x + (width - w * scale) / 2, y + (height - h * scale) / 2,
+    w * scale, h * scale);
 }
 
 async function drawImageCell(
@@ -253,7 +271,7 @@ async function drawImageCell(
   loaded.forEach(({ image }, index) => {
     const slotY = y + slotHeight * index;
     if (image) {
-      context.drawImage(image, x, slotY, width, slotHeight);
+      drawContained(context, image, x + 4, slotY + 4, Math.max(1, width - 8), slotHeight - 8);
       return;
     }
     context.fillStyle = "#b91c1c";
@@ -310,49 +328,54 @@ export async function renderPdfPages(
 
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, layout.width, layout.height);
-    context.fillStyle = "#111827";
+    context.fillStyle = "#222623";
     context.font = `bold 24px ${FONT_FAMILY}`;
     context.textAlign = "left";
     context.textBaseline = "middle";
-    context.fillText(layout.title, PAGE_MARGIN, PAGE_MARGIN + TITLE_HEIGHT / 2);
+    context.fillText(layout.title, PAGE_MARGIN, PAGE_MARGIN + TITLE_HEIGHT / 2, layout.width - 2 * PAGE_MARGIN - 420);
 
     if (options.logo) {
       try {
         const logo = await loadImage(options.logo.url);
         const logoWidth = 118;
         const logoHeight = 36;
-        context.drawImage(logo, layout.width - PAGE_MARGIN - logoWidth, PAGE_MARGIN + 7, logoWidth, logoHeight);
+        if (options.logo.background) {
+          context.fillStyle = options.logo.background;
+          context.fillRect(layout.width - PAGE_MARGIN - logoWidth, PAGE_MARGIN + 7, logoWidth, logoHeight);
+        }
+        drawContained(context, logo, layout.width - PAGE_MARGIN - logoWidth, PAGE_MARGIN + 7, logoWidth, logoHeight);
       } catch {
         // A failed temporary logo must not prevent storyboard export.
       }
     }
 
-    if (pageIndex === 0) {
-      context.font = `14px ${FONT_FAMILY}`;
-      context.textAlign = "left";
-      context.fillText(
-        `画幅比例：${layout.aspectRatio}    镜头总数：${layout.shotCount}`,
-        PAGE_MARGIN,
-        PAGE_MARGIN + TITLE_HEIGHT + 16,
-      );
-    }
+    context.font = `13px ${FONT_FAMILY}`;
+    context.fillStyle = "#515852";
+    context.textAlign = "right";
+    context.fillText(
+      `画幅比例：${layout.aspectRatio}    镜头总数：${layout.shotCount}`,
+      layout.width - PAGE_MARGIN - (options.logo ? 140 : 0),
+      PAGE_MARGIN + TITLE_HEIGHT / 2, 270,
+    );
 
-    let y = PAGE_MARGIN + TITLE_HEIGHT + (pageIndex === 0 ? 28 : 0);
+    let y = PAGE_MARGIN + TITLE_HEIGHT;
     let x = PAGE_MARGIN;
     layout.fields.forEach((field, index) => {
       const width = widths[index];
-      context.fillStyle = "#15803d";
+      context.fillStyle = "#edeeea";
       context.fillRect(x, y, width, HEADER_HEIGHT);
-      context.strokeStyle = "#374151";
+      context.strokeStyle = "#c5c9c4";
       context.lineWidth = 1;
       context.strokeRect(x, y, width, HEADER_HEIGHT);
-      context.fillStyle = "#ffffff";
-      context.font = `bold 15px ${FONT_FAMILY}`;
+      context.fillStyle = "#222623";
+      context.font = `bold 13px ${FONT_FAMILY}`;
       context.textAlign = "center";
       context.textBaseline = "middle";
-      context.fillText(field.label, x + width / 2, y + HEADER_HEIGHT / 2);
+      context.fillText(field.label, x + width / 2, y + HEADER_HEIGHT / 2, Math.max(1, width - 6));
       x += width;
     });
+    context.fillStyle = "#222623";
+    context.fillRect(PAGE_MARGIN, y, layout.width - 2 * PAGE_MARGIN, 2);
     y += HEADER_HEIGHT;
 
     for (const row of page.rows) {
@@ -366,9 +389,10 @@ export async function renderPdfPages(
             await drawImageCell(context, cell?.images ?? [], x, y, width, row.height, loadImage);
           }
         } else {
-          drawTextLines(context, row.cellLines[index] ?? [], x, y);
+          drawTextLines(context, row.cellLines[index] ?? [], x, y, width, row.height,
+            field.type === "number" || field.type === "singleSelect");
         }
-        context.strokeStyle = "#6b7280";
+        context.strokeStyle = "#c5c9c4";
         context.lineWidth = 1;
         context.strokeRect(x, y, width, row.height);
         x += width;
@@ -376,9 +400,16 @@ export async function renderPdfPages(
       y += row.height;
     }
 
+    if (layout.pages.length > 1) {
+      context.font = `12px ${FONT_FAMILY}`;
+      context.fillStyle = "#515852";
+      context.textAlign = "right";
+      context.textBaseline = "middle";
+      context.fillText(`${pageIndex + 1} / ${layout.pages.length}`, layout.width - PAGE_MARGIN, layout.height - 16);
+    }
     rendered.push({
-      width: layout.width,
-      height: layout.height,
+      width: canvas.width ?? layout.width,
+      height: canvas.height ?? layout.height,
       jpeg: await canvasJpeg(canvas),
     });
   }

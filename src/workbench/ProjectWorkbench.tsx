@@ -348,39 +348,15 @@ export function ProjectWorkbench({
   return (
     <main className="workbench-shell">
       <ProjectHeader
+        onBack={onBack}
         title={project.title}
         saveStatus={saveStatus}
         onTitleChange={(title) =>
           updateProject((current) => ({ ...current, title }))
         }
-      />
-      <div className="workbench-actions workbench-actions--spread">
-        <button className="button-secondary" type="button" onClick={onBack}>
-          返回项目
-        </button>
-        <span>{user.email}</span>
-        {role === "owner" ? (
-          <button type="button" onClick={() => setShowMemberManager(true)}>
-            成员管理
-          </button>
-        ) : null}
-        <button type="button" onClick={() => setShowFieldSettings(true)}>
-          字段设置
-        </button>
-        <button type="button" onClick={() => setShowProjectSettings(true)}>
-          项目设置
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setTemplateMessage("");
-            setShowSaveTemplate(true);
-          }}
-        >
-          保存为模板
-        </button>
+      >
         <ExportActions project={project} />
-      </div>
+      </ProjectHeader>
       {templateMessage ? (
         <p
           aria-label="模板保存状态"
@@ -391,6 +367,31 @@ export function ProjectWorkbench({
         </p>
       ) : null}
       <StoryboardTable
+        tools={
+          <div className="workbench-actions">
+            {role === "owner" ? (
+              <button type="button" onClick={() => setShowMemberManager(true)}>
+                成员管理
+              </button>
+            ) : null}
+            <button type="button" onClick={() => setShowFieldSettings(true)}>
+              字段设置
+            </button>
+            <button type="button" onClick={() => setShowProjectSettings(true)}>
+              项目设置
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTemplateMessage("");
+                setShowSaveTemplate(true);
+              }}
+            >
+              保存为模板
+            </button>
+            <span title={user.email}>{user.email}</span>
+          </div>
+        }
         imageActions={imageActions}
         project={project}
         onChange={updateProject}

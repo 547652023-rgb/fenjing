@@ -19,6 +19,7 @@ export type ExportModel = {
 };
 
 export type ExportLogo = {
+  background?: string;
   name: string;
   url: string;
   type: "image/png" | "image/jpeg" | "image/webp";

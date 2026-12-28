@@ -110,7 +110,7 @@ it("draws an image failure marker and still returns JPEG page bytes", async () =
   }) as unknown as HTMLCanvasElement);
   const loadImage = vi.fn(async (url: string) => {
     if (url.includes("broken")) throw new Error("image unavailable");
-    return {} as CanvasImageSource;
+    return { width: 160, height: 90 } as CanvasImageSource;
   });
 
   const pages = await renderPdfPages(buildExportModel(createPdfProject()), {
@@ -119,7 +119,9 @@ it("draws an image failure marker and still returns JPEG page bytes", async () =
   });
 
   expect(fillText.mock.calls.some(([text]) => text === "图片加载失败")).toBe(true);
-  expect(drawImage).toHaveBeenCalled();
+  const [, , , width, height] = drawImage.mock.calls[0];
+  expect(width / height).toBeCloseTo(16 / 9);
+  expect(height).toBeLessThan(96);
   expect(pages.length).toBeGreaterThan(1);
   expect(pages.every((page) => Array.from(page.jpeg).join(",") === "255,216,255,217"))
     .toBe(true);

@@ -60,8 +60,10 @@ it("builds a workbook with inline text and embedded images", async () => {
   expect(new TextDecoder().decode(files.get("xl/workbook.xml")))
     .toContain("_xlnm.Print_Titles");
   expect(sheet).toContain('fitToWidth="1"');
+  expect(sheet).toContain('showGridLines="0"');
+  expect(sheet).toContain('<mergeCells count="3">');
   expect(new TextDecoder().decode(files.get("xl/styles.xml")))
-    .toContain('fgColor rgb="FF000000"');
+    .toContain('fgColor rgb="FFEDEEEA"');
 });
 
 it("keeps the workbook usable when an image fails to load", async () => {
