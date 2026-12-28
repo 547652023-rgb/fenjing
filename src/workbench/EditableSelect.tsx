@@ -1,4 +1,5 @@
 type EditableSelectProps = {
+  listId?: string;
   label: string;
   value: string;
   options: string[];
@@ -11,6 +12,7 @@ function listIdFor(label: string): string {
 }
 
 export function EditableSelect({
+  listId: sharedListId,
   label,
   value,
   options,
@@ -35,22 +37,25 @@ export function EditableSelect({
     );
   }
 
-  const listId = listIdFor(label);
+  const listId = sharedListId ?? listIdFor(label);
   return (
     <>
       <input
         aria-label={label}
         data-allow-custom="true"
+        autoComplete="off"
         list={listId}
         type="text"
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
-      <datalist id={listId}>
-        {options.map((option) => (
-          <option key={option} value={option} />
-        ))}
-      </datalist>
+      {!sharedListId && (
+        <datalist id={listId}>
+          {options.map((option) => (
+            <option key={option} value={option} />
+          ))}
+        </datalist>
+      )}
     </>
   );
 }

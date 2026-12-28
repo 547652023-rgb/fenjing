@@ -245,3 +245,43 @@ it("renders shot size as the restricted six-option dropdown", () => {
     "特写",
   ]);
 });
+
+it("reuses distinct entries only in the same project and column", () => {
+  const first = addShot(addShot(createProject()));
+  function Editor({ id }: { id: string }) {
+    const [project, setProject] = useState({ ...first, id });
+    return <StoryboardTable project={project} onChange={setProject} />;
+  }
+  const { rerender } = render(<Editor key="a" id="a" />);
+  const input = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+  const options = (label: string) =>
+    Array.from(input(label).list?.options ?? [], (option) => option.value);
+
+  fireEvent.change(input("场景-1"), { target: { value: "片场" } });
+  fireEvent.change(input("场景-2"), { target: { value: "   " } });
+  expect(options("场景-3")).toEqual(["片场"]);
+  expect(options("备注-3")).toEqual([]);
+  fireEvent.change(input("场景-3"), { target: { value: options("场景-3")[0] } });
+  expect(input("场景-3")).toHaveValue("片场");
+  expect(options("场景-2")).toEqual(["片场"]);
+  expect(input("镜号-2")).not.toHaveAttribute("list");
+  rerender(<Editor key="b" id="b" />);
+  expect(options("场景-2")).toEqual([]);
+});
+
+it("refreshes custom suggestions when switching projects without remounting", () => {
+  const project = addShot(createProject());
+  const field = project.fields.find(({ id }) => id === "shotSize")!;
+  field.allowCustomValue = true;
+  project.shots[0].values.shotSize = "超远景";
+  const { rerender } = render(<StoryboardTable project={project} onChange={vi.fn()} />);
+  const options = () => Array.from(
+    screen.getByLabelText<HTMLInputElement>("景别-2").list!.options,
+    (option) => option.value,
+  );
+  expect(options()).toEqual([...field.options!, "超远景"]);
+
+  const next = { ...project, id: "other", shots: addShot(createProject()).shots };
+  rerender(<StoryboardTable project={next} onChange={vi.fn()} />);
+  expect(options()).toEqual(field.options);
+});

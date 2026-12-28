@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   addShot,
   deleteShot,
@@ -84,6 +84,23 @@ export function StoryboardTable({ project, onChange, imageActions }: StoryboardT
     .filter((field) => field.visible)
     .sort((left, right) => left.order - right.order);
 
+  const tableId = useId();
+  const lists = new Map<string, { id: string; values: Set<string> }>();
+  for (const field of visibleFields) {
+    if (
+      inputTypeFor(field) !== "text" ||
+      field.type === "image" ||
+      (field.type === "singleSelect" && field.allowCustomValue === false)
+    ) continue;
+
+    const values = new Set(field.type === "singleSelect" ? field.options : []);
+    for (const shot of project.shots) {
+      const value = shot.values[field.id]?.trim();
+      if (value) values.add(value);
+    }
+    lists.set(field.id, { id: tableId + "-" + lists.size, values });
+  }
+
   return (
     <section className="storyboard-panel" aria-label="分镜表格区域">
       <div className="storyboard-toolbar">
@@ -92,6 +109,11 @@ export function StoryboardTable({ project, onChange, imageActions }: StoryboardT
           新增镜头
         </button>
       </div>
+      {Array.from(lists, ([fieldId, { id, values }]) => (
+        <datalist key={fieldId} id={id}>
+          {Array.from(values, (value) => <option key={value} value={value} />)}
+        </datalist>
+      ))}
       <div className="storyboard-table-scroll">
         <table className="storyboard-table">
           <thead>
@@ -240,6 +262,7 @@ export function StoryboardTable({ project, onChange, imageActions }: StoryboardT
                       <EditableSelect
                         allowCustomValue={field.allowCustomValue ?? true}
                         label={`${field.label}-${shot.id}`}
+                        listId={lists.get(field.id)?.id}
                         options={field.options ?? []}
                         value={shot.values[field.id] ?? ""}
                         onChange={(value) =>
@@ -256,6 +279,8 @@ export function StoryboardTable({ project, onChange, imageActions }: StoryboardT
                     ) : (
                       <input
                         aria-label={`${field.label}-${shot.id}`}
+                        autoComplete={lists.has(field.id) ? "off" : undefined}
+                        list={lists.get(field.id)?.id}
                         type={inputTypeFor(field)}
                         value={shot.values[field.id] ?? ""}
                         onChange={(event) =>
