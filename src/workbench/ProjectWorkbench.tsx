@@ -20,6 +20,7 @@ import type { ProjectEvent } from "../domain/models";
 import { useProjectRealtime } from "./useProjectRealtime";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
 import type { TemplateSnapshot } from "../domain/models";
+import { cellDraftKey, changeCellDrafts, readCellDrafts, sameCell, type CellDraft } from "./cellDrafts";
 
 type ProjectWorkbenchProps = {
   gateway: StoryboardGateway;
@@ -48,6 +49,10 @@ export function ProjectWorkbench({
   const [saveStatus, setSaveStatus] = useState<SaveState>("saved");
   const [error, setError] = useState("");
   const [leaving, setLeaving] = useState(false);
+  const [restoredDraft, setRestoredDraft] = useState(false);
+  const [draftsToReview, setDraftsToReview] = useState<CellDraft[]>([]);
+  const [draftStorageFailed, setDraftStorageFailed] = useState(false);
+  const draftKey = cellDraftKey(user.id, projectId);
   const versions = useRef(new Map<string, number>());
   const serverProject = useRef<StoryboardProject | null>(null);
   const projectRef = useRef<StoryboardProject | null>(null);
@@ -68,7 +73,7 @@ export function ProjectWorkbench({
           const localShot = draft?.id === loaded.id
             ? draft.shots.find((candidate) => candidate.id === shot.id)
             : undefined;
-          if (!localShot) return shot;
+          if (!localShot) return { ...shot };
 
           const values = { ...shot.values };
           for (const field of loaded.fields) {
@@ -79,6 +84,39 @@ export function ProjectWorkbench({
           return { ...shot, values };
         }),
       };
+      let restored = false;
+      if (!draft) {
+        const drafts = readCellDrafts(draftKey);
+        const alreadySaved: CellDraft[] = [];
+        const review: CellDraft[] = [];
+        for (const entry of drafts) {
+          const shot = next.shots.find(({ id }) => id === entry.shotId);
+          const field = loaded.fields.find(({ id }) => id === entry.fieldId);
+          if (!shot || !field || field.type === "image") {
+            review.push(entry);
+            continue;
+          }
+
+          const onlineValue = shot.values[entry.fieldId] ?? "";
+          if (onlineValue === entry.value) {
+            alreadySaved.push(entry);
+          } else if (onlineValue === entry.baseValue) {
+            shot.values = { ...shot.values, [entry.fieldId]: entry.value };
+            dirtyFields.current.add(`${entry.shotId}:${entry.fieldId}`);
+            restored = true;
+          } else {
+            review.push(entry);
+          }
+        }
+
+        if (alreadySaved.length) {
+          changeCellDrafts(draftKey, (current) => current.filter((entry) =>
+            !alreadySaved.some((saved) => sameCell(saved, entry) && saved.value === entry.value),
+          ));
+        }
+        setDraftsToReview(review);
+        setRestoredDraft(restored);
+      }
       setProject(next);
       projectRef.current = next;
       serverProject.current = loaded;
@@ -89,18 +127,12 @@ export function ProjectWorkbench({
         versions.current.set(shot.id, shot.version ?? 1);
       });
       setError("");
+      return restored;
     } catch {
-      setError("项目加载失败或你已失去访问权限");
+      if (!projectRef.current) setError("项目加载失败或你已失去访问权限");
+      return false;
     }
-  }, [gateway, projectId]);
-
-  useEffect(() => {
-    void reload();
-    return () => {
-      if (cellSaveTimer.current !== null) clearTimeout(cellSaveTimer.current);
-      cellSaveTimer.current = null;
-    };
-  }, [reload]);
+  }, [gateway, projectId, draftKey]);
 
   function replaceServerShot(server: StoryboardProject, shot: Shot) {
     return {
@@ -117,15 +149,12 @@ export function ProjectWorkbench({
       return;
     }
     if (event.type === "shot.deleted") {
-      setProject((current) => {
-        if (!current) return current;
-        const next = {
-          ...current,
-          shots: current.shots.filter((shot) => shot.id !== event.shotId),
-        };
+      const current = projectRef.current;
+      if (current) {
+        const next = { ...current, shots: current.shots.filter(({ id }) => id !== event.shotId) };
         projectRef.current = next;
-        return next;
-      });
+        setProject(next);
+      }
       if (serverProject.current) {
         serverProject.current = {
           ...serverProject.current,
@@ -141,26 +170,24 @@ export function ProjectWorkbench({
     const previousServerShot = serverProject.current?.shots.find(
       (shot) => shot.id === event.shot.shot.id,
     );
-    setProject((current) => {
-      if (!current) return current;
+    const current = projectRef.current;
+    if (current) {
       const next = {
         ...current,
         shots: current.shots.map((shot) => {
           if (shot.id !== event.shot.shot.id) return shot;
           const values = { ...event.shot.shot.values };
           if (previousServerShot) {
-            Object.keys(shot.values).forEach((fieldId) => {
-              if (dirtyFields.current.has(`${shot.id}:${fieldId}`)) {
-                values[fieldId] = shot.values[fieldId];
-              }
-            });
+            for (const [fieldId, value] of Object.entries(shot.values)) {
+              if (dirtyFields.current.has(`${shot.id}:${fieldId}`)) values[fieldId] = value;
+            }
           }
           return { ...event.shot.shot, values };
         }),
       };
       projectRef.current = next;
-      return next;
-    });
+      setProject(next);
+    }
     if (serverProject.current) {
       serverProject.current = replaceServerShot(
         serverProject.current,
@@ -222,6 +249,20 @@ export function ProjectWorkbench({
                 saved.shot,
               );
             }
+            const currentShot = projectRef.current?.shots.find(({ id }) => id === nextShot.id);
+            changeCellDrafts(draftKey, (drafts) => drafts.flatMap((draft) => {
+              if (draft.shotId !== nextShot.id ||
+                  (previousShot.values[draft.fieldId] ?? "") === (nextShot.values[draft.fieldId] ?? "")) {
+                return [draft];
+              }
+              const savedValue = saved.shot.values[draft.fieldId] ?? "";
+              if (draft.value === savedValue) return [];
+              if (currentShot?.values[draft.fieldId] === draft.value &&
+                  draft.baseValue === (previousShot.values[draft.fieldId] ?? "")) {
+                return [{ ...draft, baseValue: savedValue }];
+              }
+              return [draft];
+            }));
             Object.keys(nextShot.values).forEach((fieldId) => {
               const key = `${nextShot.id}:${fieldId}`;
               if (
@@ -246,11 +287,20 @@ export function ProjectWorkbench({
         for (const fieldId of Object.keys(attemptedShot.values)) {
           dirtyFields.current.delete(`${attemptedShot.id}:${fieldId}`);
         }
+        const { id } = attemptedShot;
+        reviewDrafts(readCellDrafts(draftKey).filter(({ shotId }) => shotId === id));
       }
       await reload();
       setSaveStatus(code === "conflict" ? "conflict" : "error");
       return false;
     }
+  }
+
+  function reviewDrafts(drafts: CellDraft[]) {
+    setDraftsToReview((current) => [
+      ...current.filter((entry) => !drafts.some((draft) => sameCell(draft, entry))),
+      ...drafts,
+    ]);
   }
 
   function flushCellEdits() {
@@ -262,6 +312,9 @@ export function ProjectWorkbench({
       const server = serverProject.current;
       if (!latest || !server || latest.id !== projectId || server.id !== projectId) return false;
 
+      const drafts = readCellDrafts(draftKey);
+      const unchangedCells: CellDraft[] = [];
+      const conflicts: CellDraft[] = [];
       const next = {
         ...server,
         shots: server.shots.map((shot) => {
@@ -270,15 +323,74 @@ export function ProjectWorkbench({
 
           const values = { ...shot.values };
           for (const [fieldId, value] of Object.entries(edited.values)) {
-            if (dirtyFields.current.has(`${shot.id}:${fieldId}`)) values[fieldId] = value;
+            const key = `${shot.id}:${fieldId}`;
+            if (!dirtyFields.current.has(key)) continue;
+            const onlineValue = shot.values[fieldId] ?? "";
+            if (onlineValue === value) {
+              dirtyFields.current.delete(key);
+              unchangedCells.push({ shotId: shot.id, fieldId, value, baseValue: value });
+              continue;
+            }
+            const draft = drafts.find((entry) =>
+              entry.shotId === shot.id && entry.fieldId === fieldId && entry.value === value,
+            );
+            if (draft && draft.baseValue !== onlineValue) {
+              dirtyFields.current.delete(key);
+              conflicts.push(draft);
+              continue;
+            }
+            values[fieldId] = value;
           }
           return { ...shot, values };
         }),
       };
-      return persistChange(server, next);
+      if (unchangedCells.length) {
+        changeCellDrafts(draftKey, (drafts) => drafts.filter((entry) =>
+          !unchangedCells.some((cell) => sameCell(cell, entry) && cell.value === entry.value),
+        ));
+      }
+      if (conflicts.length) {
+        reviewDrafts(conflicts);
+        const reconciled = {
+          ...latest,
+          shots: latest.shots.map((shot) => {
+            const values = { ...shot.values };
+            for (const draft of conflicts) {
+              if (draft.shotId === shot.id) {
+                values[draft.fieldId] = server.shots.find(({ id }) => id === shot.id)?.values[draft.fieldId] ?? "";
+              }
+            }
+            return { ...shot, values };
+          }),
+        };
+        projectRef.current = reconciled;
+        setProject(reconciled);
+      }
+      const saved = await persistChange(server, next);
+      if (saved && conflicts.length) {
+        setSaveStatus("conflict");
+        return false;
+      }
+      return saved;
     });
     return cellSaves.current;
   }
+
+  useEffect(() => {
+    let active = true;
+    async function loadAndResume() {
+      if (!projectRef.current) await reload();
+      if (active && dirtyFields.current.size) void flushCellEdits();
+    }
+    void loadAndResume();
+    window.addEventListener("online", loadAndResume);
+    return () => {
+      active = false;
+      window.removeEventListener("online", loadAndResume);
+      if (cellSaveTimer.current !== null) clearTimeout(cellSaveTimer.current);
+      cellSaveTimer.current = null;
+    };
+  }, [reload]);
 
   async function returnToProjects() {
     if (leaving) return;
@@ -302,38 +414,74 @@ export function ProjectWorkbench({
   }
 
   function updateProject(update: ProjectUpdate, immediate = false) {
-    setProject((current) => {
-      if (!current) return current;
-      const next = typeof update === "function" ? update(current) : update;
-      projectRef.current = next;
-      const changedShots = next.shots.filter((nextShot) => {
-        const previousShot = current.shots.find((shot) => shot.id === nextShot.id);
-        return previousShot &&
-          JSON.stringify(previousShot.values) !== JSON.stringify(nextShot.values);
-      });
-      changedShots.forEach((nextShot) => {
-        const previousShot = current.shots.find((shot) => shot.id === nextShot.id)!;
-        Object.keys(nextShot.values).forEach((fieldId) => {
-          if (previousShot.values[fieldId] !== nextShot.values[fieldId]) {
-            dirtyFields.current.add(`${nextShot.id}:${fieldId}`);
-          }
-        });
-      });
-      const onlyCellValuesChanged =
-        changedShots.length > 0 &&
-        current.title === next.title &&
-        fieldSignature(current) === fieldSignature(next) &&
-        current.shots.map(({ id }) => id).join("|") ===
-          next.shots.map(({ id }) => id).join("|");
-      if (onlyCellValuesChanged && !immediate) {
-        setSaveStatus("saving");
-        if (cellSaveTimer.current !== null) clearTimeout(cellSaveTimer.current);
-        cellSaveTimer.current = setTimeout(() => void flushCellEdits(), 400);
-      } else {
-        void persistChange(current, next);
+    const current = projectRef.current;
+    if (!current) return;
+    const next = typeof update === "function" ? update(current) : update;
+    const changedCells: CellDraft[] = [];
+    const dirtyFieldsBeforeUpdate = new Set(dirtyFields.current);
+    const imageFieldIds = new Set(next.fields.filter(({ type }) => type === "image").map(({ id }) => id));
+    let cellsChanged = false;
+    for (const shot of next.shots) {
+      const previousShot = current.shots.find(({ id }) => id === shot.id);
+      if (!previousShot || previousShot === shot) continue;
+
+      const serverShot = serverProject.current?.shots.find(({ id }) => id === shot.id);
+      for (const [fieldId, value] of Object.entries(shot.values)) {
+        if (previousShot.values[fieldId] === value) continue;
+        cellsChanged = true;
+        dirtyFields.current.add(`${shot.id}:${fieldId}`);
+        if (!imageFieldIds.has(fieldId)) {
+          changedCells.push({
+            shotId: shot.id,
+            fieldId,
+            baseValue: serverShot?.values[fieldId] ?? "",
+            value,
+          });
+        }
       }
-      return next;
-    });
+    }
+
+    if (changedCells.length) {
+      const stored = changeCellDrafts(draftKey, (drafts) => [
+        ...drafts.filter((draft) => !changedCells.some((cell) => sameCell(draft, cell))),
+        ...changedCells.map((cell) => ({
+          ...cell,
+          baseValue: dirtyFieldsBeforeUpdate.has(`${cell.shotId}:${cell.fieldId}`)
+            ? drafts.find((draft) => sameCell(draft, cell))?.baseValue ?? cell.baseValue
+            : cell.baseValue,
+        })),
+      ]);
+      setDraftStorageFailed(!stored);
+      if (stored) {
+        setDraftsToReview((drafts) => drafts.filter((draft) =>
+          !changedCells.some((cell) => sameCell(draft, cell)),
+        ));
+      }
+    }
+    projectRef.current = next;
+    setProject(next);
+
+    const onlyCellValuesChanged =
+      cellsChanged &&
+      current.title === next.title &&
+      fieldSignature(current) === fieldSignature(next) &&
+      current.shots.map(({ id }) => id).join("|") ===
+        next.shots.map(({ id }) => id).join("|");
+    if (onlyCellValuesChanged && !immediate) {
+      setSaveStatus("saving");
+      if (cellSaveTimer.current !== null) clearTimeout(cellSaveTimer.current);
+      cellSaveTimer.current = setTimeout(() => void flushCellEdits(), 400);
+    } else {
+      void persistChange(current, next);
+    }
+  }
+
+  function discardReviewedDraft(draft: CellDraft) {
+    const removed = changeCellDrafts(draftKey, (drafts) => drafts.filter((entry) =>
+      !sameCell(entry, draft) || entry.value !== draft.value || entry.baseValue !== draft.baseValue,
+    ));
+    setDraftStorageFailed(!removed);
+    if (removed) setDraftsToReview((drafts) => drafts.filter((entry) => !sameCell(entry, draft)));
   }
 
   async function saveTemplate(name: string, snapshot: TemplateSnapshot) {
@@ -428,6 +576,26 @@ export function ProjectWorkbench({
       >
         <ExportActions project={project} />
       </ProjectHeader>
+      {restoredDraft && <p className="save-status" role="status">已恢复此浏览器的分镜草稿</p>}
+      {draftStorageFailed && <p className="save-status" role="alert">浏览器无法保存本地草稿，请等待在线保存完成</p>}
+      {draftsToReview.length > 0 && (
+        <details className="workbench-drafts">
+          <summary>有 {draftsToReview.length} 条本地草稿需要核对</summary>
+          <ul>
+            {draftsToReview.map((draft) => {
+              const shot = project.shots.find(({ id }) => id === draft.shotId);
+              const field = project.fields.find(({ id }) => id === draft.fieldId);
+              return (
+                <li key={JSON.stringify([draft.shotId, draft.fieldId])}>
+                  <strong>镜头 {shot?.values.shotNumber || draft.shotId} · {field?.label ?? draft.fieldId}</strong>
+                  <p>草稿内容：{draft.value || "（清空）"}</p>
+                  <button type="button" onClick={() => discardReviewedDraft(draft)}>丢弃这条草稿</button>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
       {templateMessage ? (
         <p
           aria-label="模板保存状态"

@@ -1,8 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { FakeStoryboardGateway } from "../data/fakeGateway";
 import { ProjectWorkbench } from "./ProjectWorkbench";
+
+beforeEach(() => localStorage.clear());
 
 async function setupProject() {
   const gateway = new FakeStoryboardGateway();
@@ -315,4 +317,78 @@ it("keeps unsaved text in the workbench when saving before return fails", async 
   await user.click(screen.getByRole("button", { name: "返回项目" }));
   await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
   expect((await gateway.loadProject(project.id)).shots[0].values.scene).toBe("清晨街道");
+});
+
+it("restores an edit after reopening before the automatic save and clears it once saved", async () => {
+  const { gateway, owner, project } = await setupProject();
+  const saveShot = vi.spyOn(gateway, "saveShot");
+  const workbench = <ProjectWorkbench gateway={gateway} projectId={project.id} user={owner} onBack={vi.fn()} />;
+  const first = render(workbench);
+  fireEvent.change(await screen.findByLabelText("场景-1"), { target: { value: "清晨街道" } });
+  first.unmount();
+  expect(saveShot).not.toHaveBeenCalled();
+
+  const reopened = render(workbench);
+  expect(await screen.findByText("已恢复此浏览器的分镜草稿")).toBeVisible();
+  expect(screen.getByLabelText("场景-1")).toHaveValue("清晨街道");
+  await waitFor(() => expect(screen.getByText("已在线保存")).toBeVisible());
+  reopened.unmount();
+
+  render(workbench);
+  expect(await screen.findByLabelText("场景-1")).toHaveValue("清晨街道");
+  expect(screen.queryByText("已恢复此浏览器的分镜草稿")).not.toBeInTheDocument();
+  expect(saveShot).toHaveBeenCalledOnce();
+});
+
+it("keeps the online value when someone edited the same cell while the local draft was closed", async () => {
+  const { gateway, owner, project } = await setupProject();
+  const workbench = <ProjectWorkbench gateway={gateway} projectId={project.id} user={owner} onBack={vi.fn()} />;
+  const first = render(workbench);
+  fireEvent.change(await screen.findByLabelText("场景-1"), { target: { value: "清晨街道" } });
+  first.unmount();
+
+  const { shots: [shot] } = await gateway.loadProject(project.id);
+  await gateway.saveShot(project.id, { ...shot, values: { ...shot.values, scene: "仓库内景" } }, 1);
+  const saveShot = vi.spyOn(gateway, "saveShot");
+  render(workbench);
+
+  expect(await screen.findByLabelText("场景-1")).toHaveValue("仓库内景");
+  await userEvent.click(screen.getByText("有 1 条本地草稿需要核对"));
+  expect(screen.getByText(/草稿内容：清晨街道/)).toBeVisible();
+  expect(saveShot).not.toHaveBeenCalled();
+});
+
+it("keeps the workbench open when offline and retries saving when the browser comes back online", async () => {
+  const { gateway, owner, project } = await setupProject();
+  render(<ProjectWorkbench gateway={gateway} projectId={project.id} user={owner} onBack={vi.fn()} />);
+  const input = await screen.findByLabelText("场景-1");
+  vi.spyOn(gateway, "loadProject").mockRejectedValueOnce(new Error("offline"));
+  vi.spyOn(gateway, "saveShot").mockRejectedValueOnce(new Error("offline"));
+  fireEvent.change(input, { target: { value: "清晨街道" } });
+
+  expect(await screen.findByText("保存失败，请检查网络后重试")).toBeVisible();
+  expect(input).toHaveValue("清晨街道");
+  fireEvent(window, new Event("online"));
+
+  await waitFor(() => expect(screen.getByText("已在线保存")).toBeVisible());
+  expect((await gateway.loadProject(project.id)).shots[0].values.scene).toBe("清晨街道");
+});
+
+it("scopes local drafts to the signed-in account and project", async () => {
+  const { gateway, owner, project } = await setupProject();
+  const otherProject = await gateway.createProject("另一项目");
+  const open = (projectId: string, user = owner) => render(
+    <ProjectWorkbench gateway={gateway} projectId={projectId} user={user} onBack={vi.fn()} />,
+  );
+
+  const first = open(project.id);
+  fireEvent.change(await screen.findByLabelText("场景-1"), { target: { value: "清晨街道" } });
+  first.unmount();
+
+  const other = open(otherProject.id);
+  expect(await screen.findByLabelText("场景-1")).toHaveValue("");
+  other.unmount();
+
+  open(project.id, { id: "other-account", email: "editor@example.com" });
+  expect(await screen.findByLabelText("场景-1")).toHaveValue("");
 });

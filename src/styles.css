@@ -916,6 +916,24 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.workbench-drafts {
+  flex: none;
+  max-height: 30dvh;
+  overflow: auto;
+  padding: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--rule);
+  background: white;
+}
+
+.workbench-drafts summary {
+  cursor: pointer;
+}
+
+.workbench-drafts p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .project-header, .storyboard-toolbar, .workbench-actions,
 .export-details, .export-logo, .export-dialog__buttons {
   display: flex;

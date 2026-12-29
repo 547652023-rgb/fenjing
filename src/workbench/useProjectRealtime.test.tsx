@@ -1,8 +1,10 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { FakeStoryboardGateway } from "../data/fakeGateway";
 import { ProjectWorkbench } from "./ProjectWorkbench";
+
+beforeEach(() => localStorage.clear());
 
 async function setupProject() {
   const gateway = new FakeStoryboardGateway();
@@ -62,4 +64,5 @@ it("reports a version conflict and reloads the server shot", async () => {
 
   expect(await screen.findByText("内容已被其他成员更新")).toBeVisible();
   expect(screen.getByLabelText("备注-1")).toHaveValue("服务器备注");
+  expect(screen.getByText("有 1 条本地草稿需要核对")).toBeVisible();
 });
