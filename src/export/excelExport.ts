@@ -333,7 +333,7 @@ export async function buildXlsxPackage(
 }
 
 export async function exportStoryboardExcel(project: StoryboardProject, options: ExportOptions = {}): Promise<void> {
-  const files = await buildXlsxPackage(buildExportModel(project), undefined, createFailurePlaceholderImage, {}, options);
+  const files = await buildXlsxPackage(buildExportModel(project, options), undefined, createFailurePlaceholderImage, {}, options);
   const bytes = createZip([...files].map(([name, data]) => ({ name, data })));
   downloadBlob(
     new Blob([new Uint8Array(bytes)], {

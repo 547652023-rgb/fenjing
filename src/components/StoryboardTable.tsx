@@ -81,6 +81,15 @@ function maxImagesFor(field: FieldDefinition): number {
 
 export function StoryboardTable({ project, onChange, imageActions, tools, accountId = "" }: StoryboardTableProps) {
   const [draggedShotId, setDraggedShotId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [focusedShotId, setFocusedShotId] = useState<string | null>(null);
+  const searchTerm = search.trim().normalize("NFKC").toLocaleLowerCase();
+  const matchingShots = searchTerm ? new Set(project.shots.filter(({ values }) =>
+    ["shotNumber", "scene", "content", "notes"].some((fieldId) =>
+      values[fieldId]?.normalize("NFKC").toLocaleLowerCase().includes(searchTerm),
+    ),
+  ).map(({ id }) => id)) : undefined;
+  const filtering = Boolean(matchingShots);
   const historyKey = inputHistoryKey(accountId, project.id);
   const storedHistory = useMemo(() => readInputHistory(historyKey), [historyKey]);
   const [recent, setRecent] = useState<{ key: string; values: Map<string, string[]> }>();
@@ -145,11 +154,27 @@ export function StoryboardTable({ project, onChange, imageActions, tools, accoun
       <div className="storyboard-toolbar">
         <p>{project.shots.length} 个镜头</p>
         <span>{project.aspectRatio || "16:9"}</span>
+        <div className="storyboard-search">
+          <input type="search" aria-label="搜索镜头" placeholder="搜索镜号、场景、内容或备注"
+            value={search} onChange={(event) => {
+              setDraggedShotId(null);
+              setSearch(event.target.value);
+            }} />
+          {search && <button type="button" onClick={() => setSearch("")}>清除</button>}
+        </div>
         {tools}
-        <button type="button" onClick={() => onChange(addShot(project))}>
+        <button type="button" onClick={() => {
+          setSearch("");
+          onChange(addShot(project));
+        }}>
           <span aria-hidden="true">＋</span> 新增镜头
         </button>
       </div>
+      {matchingShots && (
+        <p className="storyboard-search-status" role="status">
+          {matchingShots.size ? `找到 ${matchingShots.size} 个镜头` : "没有匹配的镜头"}
+        </p>
+      )}
       {Array.from(lists, ([fieldId, { id, values }]) => (
         <datalist key={fieldId} id={id}>
           {Array.from(values, (value) => <option key={value} value={value} />)}
@@ -177,12 +202,18 @@ export function StoryboardTable({ project, onChange, imageActions, tools, accoun
           </thead>
           <tbody>
             {project.shots.map((shot, shotIndex) => (
-              <tr
+              matchingShots && !matchingShots.has(shot.id) && focusedShotId !== shot.id ? null : <tr
                 aria-label={`镜头 ${shot.id}`}
                 key={shot.id}
-                onDragOver={(event) => event.preventDefault()}
+                onFocus={() => setFocusedShotId(shot.id)}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setFocusedShotId(null);
+                }}
+                onDragOver={(event) => {
+                  if (!filtering) event.preventDefault();
+                }}
                 onDrop={() => {
-                  if (draggedShotId === null) {
+                  if (filtering || draggedShotId === null) {
                     return;
                   }
                   onChange((latestProject) => {
@@ -198,8 +229,9 @@ export function StoryboardTable({ project, onChange, imageActions, tools, accoun
                   <button
                     aria-label={`拖动镜头 ${shot.id}`}
                     className="shot-actions__drag"
-                    draggable
-                    title="拖动排序"
+                    draggable={!filtering}
+                    disabled={filtering}
+                    title={filtering ? "清除搜索后可排序" : "拖动排序"}
                     type="button"
                     onDragEnd={() => setDraggedShotId(null)}
                     onDragStart={() => setDraggedShotId(shot.id)}
@@ -208,7 +240,7 @@ export function StoryboardTable({ project, onChange, imageActions, tools, accoun
                   </button>
                   <button
                     aria-label={`上移镜头 ${shot.id}`}
-                    disabled={shotIndex === 0}
+                    disabled={filtering || shotIndex === 0}
                     title="上移"
                     type="button"
                     onClick={() =>
@@ -224,7 +256,7 @@ export function StoryboardTable({ project, onChange, imageActions, tools, accoun
                   </button>
                   <button
                     aria-label={`下移镜头 ${shot.id}`}
-                    disabled={shotIndex === project.shots.length - 1}
+                    disabled={filtering || shotIndex === project.shots.length - 1}
                     title="下移"
                     type="button"
                     onClick={() =>

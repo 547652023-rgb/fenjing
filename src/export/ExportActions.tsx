@@ -28,6 +28,20 @@ export function ExportActions({
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [logo, setLogo] = useState<ExportLogo | undefined>();
+  const [firstShot, setFirstShot] = useState("");
+  const [lastShot, setLastShot] = useState("");
+  const [selectedFieldIds, setSelectedFieldIds] = useState<string[]>([]);
+  const fields = [...project.fields].sort((left, right) => left.order - right.order);
+  const exportFieldIds = fields.filter(({ id }) => selectedFieldIds.includes(id)).map(({ id }) => id);
+  const shotCount = project.shots.length;
+  const rangeStart = firstShot.trim().normalize("NFKC");
+  const rangeEnd = lastShot.trim().normalize("NFKC");
+  const start = Number(rangeStart || 1);
+  const end = Number(rangeEnd || shotCount);
+  const validRange = shotCount === 0 || (
+    /^\d*$/.test(rangeStart) && /^\d*$/.test(rangeEnd) && start >= 1 && start <= end && end <= shotCount
+  );
+  const canExport = validRange && exportFieldIds.length > 0 && active === null;
 
   useEffect(() => () => {
     if (logo) URL.revokeObjectURL(logo.url);
@@ -39,6 +53,13 @@ export function ExportActions({
     if (element.showModal) element.showModal();
     else element.open = true;
   }, [open]);
+
+  function openSettings() {
+    setFirstShot("");
+    setLastShot("");
+    setSelectedFieldIds(fields.filter(({ visible }) => visible).map(({ id }) => id));
+    setOpen(true);
+  }
 
   function close() {
     if (active) return;
@@ -62,11 +83,15 @@ export function ExportActions({
   }
 
   async function run(format: "excel" | "pdf") {
-    if (active) return;
+    if (!canExport) return;
     setActive(format);
     setError("");
     try {
-      const exportOptions = { logo: logo ?? defaultLogo };
+      const exportOptions: ExportOptions = {
+        logo: logo ?? defaultLogo,
+        shotRange: shotCount > 0 ? { startIndex: start - 1, endIndexExclusive: end } : undefined,
+        fieldIds: exportFieldIds,
+      };
       await (format === "excel" ? exportExcel(project, exportOptions) : exportPdf(project, exportOptions));
       close();
     } catch {
@@ -78,7 +103,7 @@ export function ExportActions({
 
   return (
     <div className="export-actions">
-      <button type="button" onClick={() => setOpen(true)}>导出文件</button>
+      <button type="button" onClick={openSettings}>导出文件</button>
       {open ? (
         <dialog ref={dialog} className="export-dialog" aria-label="导出文件设置"
           onCancel={(event) => { event.preventDefault(); close(); }}>
@@ -88,6 +113,43 @@ export function ExportActions({
             <span>画幅比例：{project.aspectRatio || "16:9"}</span>
             <span>镜头总数：{project.shots.length}</span>
           </div>
+          <fieldset className="export-scope" disabled={active !== null || shotCount === 0}>
+            <legend>镜头范围</legend>
+            <div className="export-range">
+              <label>起始行
+                <input type="text" inputMode="numeric"
+                  placeholder="1" value={firstShot} onChange={(event) => setFirstShot(event.target.value)} />
+              </label>
+              <label>结束行
+                <input type="text" inputMode="numeric"
+                  placeholder={String(shotCount)} value={lastShot} onChange={(event) => setLastShot(event.target.value)} />
+              </label>
+            </div>
+            <p>按完整表格的行序计算，留空时用首行或末行。</p>
+            {!validRange && <p className="export-actions__error" role="alert">请输入 1–{shotCount} 之间的有效起止行。</p>}
+          </fieldset>
+          <fieldset className="export-scope" disabled={active !== null}>
+            <legend>导出列</legend>
+            <button type="button" className="export-field-toggle"
+              onClick={() => setSelectedFieldIds(exportFieldIds.length ? [] : fields.map(({ id }) => id))}>
+              {exportFieldIds.length ? "清空选择" : "全选"}
+            </button>
+            <div className="export-field-options">
+              {fields.map((field) => (
+                <label key={field.id}>
+                  <input type="checkbox" checked={exportFieldIds.includes(field.id)}
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked;
+                      setSelectedFieldIds((current) => checked
+                        ? [...current, field.id]
+                        : current.filter((id) => id !== field.id));
+                    }} />
+                  <span>{field.label}{!field.visible && <small>（表内隐藏）</small>}</span>
+                </label>
+              ))}
+            </div>
+            {!exportFieldIds.length && <p className="export-actions__error" role="alert">请至少选择一列。</p>}
+          </fieldset>
           <div className="export-logo">
             <img style={{ background: (logo ?? defaultLogo).background }} src={logo?.url ?? defaultLogo.url} alt="Logo 预览" />
             <span>{logo?.name ?? defaultLogo.name}</span>
@@ -101,8 +163,8 @@ export function ExportActions({
           {error && <p className="export-actions__error" role="alert">{error}</p>}
           <div className="export-dialog__buttons">
             <button disabled={active !== null} type="button" onClick={close}>取消</button>
-            <button disabled={active !== null} type="button" onClick={() => void run("excel")}>{active === "excel" ? "正在导出 Excel…" : "导出 Excel"}</button>
-            <button disabled={active !== null} type="button" onClick={() => void run("pdf")}>{active === "pdf" ? "正在导出 PDF…" : "导出 PDF"}</button>
+            <button disabled={!canExport} type="button" onClick={() => void run("excel")}>{active === "excel" ? "正在导出 Excel…" : "导出 Excel"}</button>
+            <button disabled={!canExport} type="button" onClick={() => void run("pdf")}>{active === "pdf" ? "正在导出 PDF…" : "导出 PDF"}</button>
           </div>
         </dialog>
       ) : null}

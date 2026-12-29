@@ -513,7 +513,7 @@ export async function exportStoryboardPdf(
   options: ExportOptions = {},
   render: PdfRenderer = (model, exportOptions) => renderPdfPages(model, {}, exportOptions),
 ): Promise<void> {
-  const pages = await render(buildExportModel(project), options);
+  const pages = await render(buildExportModel(project, options), options);
   downloadBlob(
     new Blob([new Uint8Array(encodePdfPages(pages))], { type: "application/pdf" }),
     exportFilename(project, "pdf"),

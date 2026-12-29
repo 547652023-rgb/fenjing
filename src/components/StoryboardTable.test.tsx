@@ -331,3 +331,44 @@ it("picks recently used text after the original cell is replaced and the project
   current.rerender(<Editor key="other-account" accountId="second-account" />);
   expect(screen.queryByRole("button", { name: "最近用过：场景-2" })).not.toBeInTheDocument();
 });
+
+it("searches the four storyboard fields and keeps a matching row editable while it has focus", async () => {
+  const project = addShot(addShot(createProject()));
+  project.shots[0].values.content = "门口全景";
+  project.shots[1].values.scene = "仓库";
+  project.shots[1].values.notes = "注意灯光";
+  project.shots[2].values.shotNumber = "37";
+
+  function Editor() {
+    const [current, setCurrent] = useState(project);
+    return <StoryboardTable project={current} onChange={setCurrent} />;
+  }
+  const user = userEvent.setup();
+  render(<Editor />);
+  const search = screen.getByRole("searchbox", { name: "搜索镜头" });
+
+  const expectMatch = (query: string, row: string) => {
+    fireEvent.change(search, { target: { value: query } });
+    expect(screen.getByText("找到 1 个镜头")).toBeVisible();
+    expect(screen.getAllByRole("row", { name: /^镜头 / }).map((item) => item.getAttribute("aria-label")))
+      .toEqual([row]);
+  };
+
+  expectMatch("全景", "镜头 1");
+  expectMatch("灯光", "镜头 2");
+  expectMatch("３７", "镜头 3");
+  expectMatch("仓库", "镜头 2");
+
+  const scene = screen.getByLabelText("场景-2");
+  await user.click(scene);
+  expect(screen.getByRole("button", { name: "上移镜头 2" })).toBeDisabled();
+  await user.clear(scene);
+  await user.type(scene, "街道");
+  expect(scene).toHaveValue("街道");
+  await user.click(search);
+  expect(screen.getByText("没有匹配的镜头")).toBeVisible();
+  expect(scene).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "清除" }));
+  expect(screen.getAllByRole("row", { name: /^镜头 / })).toHaveLength(3);
+  expect(screen.getByLabelText("场景-2")).toHaveValue("街道");
+});

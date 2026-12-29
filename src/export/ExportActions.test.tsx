@@ -1,8 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { createProject } from "../domain/storyboard";
+import { addShot, createProject, type StoryboardProject } from "../domain/storyboard";
 import { ExportActions } from "./ExportActions";
+import { buildExportModel, type ExportOptions } from "./storyboardExport";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -92,4 +93,45 @@ it("keeps settings open after an export error and clears the temporary logo when
   await user.click(screen.getByRole("button", { name: "取消" }));
   await user.click(screen.getByRole("button", { name: "导出文件" }));
   expect(screen.queryByText("logo.png")).not.toBeInTheDocument();
+});
+
+it("exports the selected row range and columns in both formats without changing the project", async () => {
+  const project = addShot(addShot(createProject()));
+  project.shots[1].values.shotNumber = "20";
+  project.fields.find(({ id }) => id === "scene")!.visible = false;
+  const exportExcel = vi.fn(async (_project: StoryboardProject, _options?: ExportOptions) => {});
+  const exportPdf = vi.fn(async (_project: StoryboardProject, _options?: ExportOptions) => {});
+  const user = userEvent.setup();
+  render(<ExportActions project={project} exportExcel={exportExcel} exportPdf={exportPdf} />);
+
+  async function selectScope() {
+    await user.click(screen.getByRole("button", { name: "导出文件" }));
+    expect(screen.getByLabelText("起始行")).toHaveValue("");
+    expect(screen.getByRole("checkbox", { name: "内容" })).toBeChecked();
+    await user.type(screen.getByLabelText("起始行"), "2");
+    const last = screen.getByLabelText("结束行");
+    await user.type(last, "1");
+    expect(screen.getByRole("button", { name: "导出 PDF" })).toBeDisabled();
+    await user.clear(last);
+    await user.type(last, "2");
+    await user.click(screen.getByRole("button", { name: "清空选择" }));
+    expect(screen.getByRole("button", { name: "导出 Excel" })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /场景/ }));
+    await user.click(screen.getByRole("checkbox", { name: "镜号" }));
+  }
+
+  await selectScope();
+  await user.click(screen.getByRole("button", { name: "导出 PDF" }));
+  await selectScope();
+  await user.click(screen.getByRole("button", { name: "导出 Excel" }));
+
+  for (const exporter of [exportPdf, exportExcel]) {
+    const [exportProject, options] = exporter.mock.calls[0];
+    const model = buildExportModel(exportProject, options);
+    expect(model.fields.map(({ id }) => id)).toEqual(["shotNumber", "scene"]);
+    expect(model.shotCount).toBe(1);
+    expect(model.rows[0].cells[0].text).toBe("20");
+  }
+  expect(project.shots).toHaveLength(3);
+  expect(project.fields.find(({ id }) => id === "scene")!.visible).toBe(false);
 });

@@ -25,19 +25,26 @@ export type ExportLogo = {
   type: "image/png" | "image/jpeg" | "image/webp";
 };
 
-export type ExportOptions = { logo?: ExportLogo };
+export type ExportOptions = {
+  logo?: ExportLogo;
+  shotRange?: { startIndex: number; endIndexExclusive: number };
+  fieldIds?: string[];
+};
 
-export function buildExportModel(project: StoryboardProject): ExportModel {
+export function buildExportModel(project: StoryboardProject, options: ExportOptions = {}): ExportModel {
   const fields = project.fields
-    .filter((field) => field.visible)
+    .filter((field) => options.fieldIds ? options.fieldIds.includes(field.id) : field.visible)
     .sort((left, right) => left.order - right.order)
     .map((field) => ({ ...field, options: field.options ? [...field.options] : undefined }));
+  const shots = options.shotRange
+    ? project.shots.slice(options.shotRange.startIndex, options.shotRange.endIndexExclusive)
+    : project.shots;
   return {
     title: project.title,
     aspectRatio: project.aspectRatio || "16:9",
-    shotCount: project.shots.length,
+    shotCount: shots.length,
     fields,
-    rows: project.shots.map((shot) => ({
+    rows: shots.map((shot) => ({
       shotId: shot.id,
       cells: fields.map((field) => {
         const value = shot.values[field.id] ?? "";
