@@ -606,6 +606,7 @@ export function ProjectWorkbench({
         </p>
       ) : null}
       <StoryboardTable
+        accountId={user.id}
         tools={
           <div className="workbench-actions">
             {role === "owner" ? (

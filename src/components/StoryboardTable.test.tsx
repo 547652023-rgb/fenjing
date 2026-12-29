@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { vi } from "vitest";
@@ -284,4 +284,50 @@ it("refreshes custom suggestions when switching projects without remounting", ()
   const next = { ...project, id: "other", shots: addShot(createProject()).shots };
   rerender(<StoryboardTable project={next} onChange={vi.fn()} />);
   expect(options()).toEqual(field.options);
+});
+
+it("picks recently used text after the original cell is replaced and the project is reopened", async () => {
+  localStorage.clear();
+  const user = userEvent.setup();
+  const initial = { ...addShot(createProject()), id: "history-project" };
+  initial.shots[0].values.scene = "日间片场";
+
+  function Editor({
+    accountId = "first-account", projectId = initial.id, seed = false,
+  }: { accountId?: string; projectId?: string; seed?: boolean }) {
+    const [project, setProject] = useState({
+      ...(seed ? initial : addShot(createProject())),
+      id: projectId,
+    });
+    return <StoryboardTable accountId={accountId} project={project} onChange={setProject} />;
+  }
+
+  const first = render(<Editor seed />);
+  const scene = screen.getByLabelText("场景-1");
+  await user.clear(scene);
+  await user.type(scene, "仓库内景");
+  await user.tab();
+  await user.clear(scene);
+  await user.type(scene, "雨天外景");
+  await user.tab();
+  first.unmount();
+
+  const current = render(<Editor />);
+  const button = screen.getByRole("button", { name: "最近用过：场景-2" });
+  await user.click(button);
+  const dialog = await screen.findByRole("dialog", { name: "场景 · 最近用过" });
+  expect(within(dialog).getAllByRole("button").map((item) => item.textContent)).toEqual([
+    "关闭", "雨天外景", "仓库内景", "日间片场",
+  ]);
+  await user.click(within(dialog).getByRole("button", { name: "仓库内景" }));
+  expect(screen.getByLabelText("场景-2")).toHaveValue("仓库内景");
+  expect(button).toHaveFocus();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "最近用过：备注-2" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "最近用过：景别-2" })).not.toBeInTheDocument();
+
+  current.rerender(<Editor key="other-project" projectId="another-history-project" />);
+  expect(screen.queryByRole("button", { name: "最近用过：场景-2" })).not.toBeInTheDocument();
+  current.rerender(<Editor key="other-account" accountId="second-account" />);
+  expect(screen.queryByRole("button", { name: "最近用过：场景-2" })).not.toBeInTheDocument();
 });

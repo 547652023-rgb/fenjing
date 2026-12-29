@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   addShot,
   deleteShot,
@@ -11,6 +11,7 @@ import {
 import { ImageCell } from "./ImageCell";
 import { EditableSelect } from "../workbench/EditableSelect";
 import type { RemoteImage } from "../domain/models";
+import { inputHistoryKey, readInputHistory, rememberInput } from "../storage/inputHistory";
 
 export type StoryboardImageActions = {
   upload: (
@@ -32,6 +33,7 @@ type StoryboardTableProps = {
   onChange: (update: ProjectUpdate) => void;
   tools?: React.ReactNode;
   imageActions?: StoryboardImageActions;
+  accountId?: string;
 };
 
 export function parseRemoteImages(value: string): RemoteImage[] {
@@ -77,8 +79,16 @@ function maxImagesFor(field: FieldDefinition): number {
   return field.id === "frame" || field.id === "reference" ? 5 : 1;
 }
 
-export function StoryboardTable({ project, onChange, imageActions, tools }: StoryboardTableProps) {
+export function StoryboardTable({ project, onChange, imageActions, tools, accountId = "" }: StoryboardTableProps) {
   const [draggedShotId, setDraggedShotId] = useState<string | null>(null);
+  const historyKey = inputHistoryKey(accountId, project.id);
+  const storedHistory = useMemo(() => readInputHistory(historyKey), [historyKey]);
+  const [recent, setRecent] = useState<{ key: string; values: Map<string, string[]> }>();
+  const history = recent?.key === historyKey ? recent.values : storedHistory;
+  const [picker, setPicker] = useState<{ key: string; shotId: string; fieldId: string }>();
+  const focusedInput = useRef<{ element: HTMLInputElement; value: string }>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
   const visibleFields = project.fields
     .filter((field) => field.visible)
     .sort((left, right) => left.order - right.order);
@@ -92,12 +102,42 @@ export function StoryboardTable({ project, onChange, imageActions, tools }: Stor
       (field.type === "singleSelect" && field.allowCustomValue === false)
     ) continue;
 
-    const values = new Set(field.type === "singleSelect" ? field.options : []);
+    const values = new Set(history.get(field.id));
+    if (field.type === "singleSelect") field.options?.forEach((option) => values.add(option));
     for (const shot of project.shots) {
       const value = shot.values[field.id]?.trim();
       if (value) values.add(value);
     }
     lists.set(field.id, { id: tableId + "-" + lists.size, values });
+  }
+
+  const activePicker = picker?.key === historyKey ? picker : undefined;
+  const pickerField = visibleFields.find(({ id }) => id === activePicker?.fieldId);
+  const pickerShot = project.shots.find(({ id }) => id === activePicker?.shotId);
+  const pickerList = pickerField && pickerShot ? lists.get(pickerField.id) : undefined;
+  const pickerOpen = Boolean(pickerList);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!pickerOpen || !element || element.open) return;
+    if (element.showModal) element.showModal();
+    else element.open = true;
+  }, [pickerOpen]);
+
+  function closePicker() {
+    if (dialog.current?.close) dialog.current.close();
+    setPicker(undefined);
+    opener.current?.focus();
+  }
+
+  function record(fieldId: string, ...values: string[]) {
+    const entries = values.map((value) => value.trim()).filter(Boolean);
+    if (!entries.length) return;
+    setRecent({ key: historyKey, values: rememberInput(historyKey, history, fieldId, entries) });
+  }
+
+  function changeCell(shotId: string, fieldId: string, value: string) {
+    onChange((latest) => updateShotValue(latest, shotId, fieldId, value));
   }
 
   return (
@@ -259,38 +299,57 @@ export function StoryboardTable({ project, onChange, imageActions, tools }: Stor
                           )
                         }
                       />
-                    ) : field.type === "singleSelect" ? (
-                      <EditableSelect
-                        allowCustomValue={field.allowCustomValue ?? true}
-                        label={`${field.label}-${shot.id}`}
-                        listId={lists.get(field.id)?.id}
-                        options={field.options ?? []}
-                        value={shot.values[field.id] ?? ""}
-                        onChange={(value) =>
-                          onChange((latestProject) =>
-                            updateShotValue(
-                              latestProject,
-                              shot.id,
-                              field.id,
-                              value,
-                            ),
-                          )
-                        }
-                      />
                     ) : (
-                      <input
-                        aria-label={`${field.label}-${shot.id}`}
-                        autoComplete={lists.has(field.id) ? "off" : undefined}
-                        list={lists.get(field.id)?.id}
-                        type={inputTypeFor(field)}
-                        value={shot.values[field.id] ?? ""}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
-                          onChange((latestProject) =>
-                            updateShotValue(latestProject, shot.id, field.id, value),
-                          );
+                      <div
+                        className="storyboard-cell-editor"
+                        onFocus={(event) => {
+                          if (lists.has(field.id) && event.target instanceof HTMLInputElement) {
+                            focusedInput.current = { element: event.target, value: event.target.value };
+                          }
                         }}
-                      />
+                        onBlur={(event) => {
+                          const original = focusedInput.current;
+                          if (original?.element === event.target) {
+                            focusedInput.current = undefined;
+                            const value = original.element.value;
+                            if (value !== original.value) record(field.id, value, original.value);
+                          }
+                        }}
+                      >
+                        {field.type === "singleSelect" ? (
+                          <EditableSelect
+                            allowCustomValue={field.allowCustomValue ?? true}
+                            label={`${field.label}-${shot.id}`}
+                            listId={lists.get(field.id)?.id}
+                            options={field.options ?? []}
+                            value={shot.values[field.id] ?? ""}
+                            onChange={(value) => changeCell(shot.id, field.id, value)}
+                          />
+                        ) : (
+                          <input
+                            aria-label={`${field.label}-${shot.id}`}
+                            autoComplete={lists.has(field.id) ? "off" : undefined}
+                            list={lists.get(field.id)?.id}
+                            type={inputTypeFor(field)}
+                            value={shot.values[field.id] ?? ""}
+                            onChange={(event) => changeCell(shot.id, field.id, event.currentTarget.value)}
+                          />
+                        )}
+                        {Boolean(lists.get(field.id)?.values.size) && (
+                          <button
+                            type="button"
+                            className="storyboard-cell-history"
+                            aria-label={`最近用过：${field.label}-${shot.id}`}
+                            aria-haspopup="dialog"
+                            onClick={(event) => {
+                              opener.current = event.currentTarget;
+                              setPicker({ key: historyKey, shotId: shot.id, fieldId: field.id });
+                            }}
+                          >
+                            历史
+                          </button>
+                        )}
+                      </div>
                     )}
                   </td>
                 ))}
@@ -299,6 +358,32 @@ export function StoryboardTable({ project, onChange, imageActions, tools }: Stor
           </tbody>
         </table>
       </div>
+      {pickerList && pickerField && pickerShot && (
+        <dialog
+          ref={dialog}
+          className="storyboard-history-dialog"
+          aria-label={`${pickerField.label} · 最近用过`}
+          onCancel={(event) => { event.preventDefault(); closePicker(); }}
+        >
+          <div className="storyboard-history-heading">
+            <h2>{pickerField.label} · 最近用过</h2>
+            <button type="button" onClick={closePicker}>关闭</button>
+          </div>
+          <ul>
+            {Array.from(pickerList.values, (value) => (
+              <li key={value}>
+                <button type="button" onClick={() => {
+                  record(pickerField.id, value, pickerShot.values[pickerField.id] ?? "");
+                  changeCell(pickerShot.id, pickerField.id, value);
+                  closePicker();
+                }}>
+                  {value}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </dialog>
+      )}
     </section>
   );
 }
