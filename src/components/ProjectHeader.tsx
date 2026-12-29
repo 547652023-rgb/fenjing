@@ -2,16 +2,17 @@ import type { SaveState } from "../domain/models";
 
 type ProjectHeaderProps = {
   onBack: () => void;
+  backPending?: boolean;
   children: React.ReactNode;
   title: string;
   onTitleChange: (title: string) => void;
   saveStatus: SaveState;
 };
 
-export function ProjectHeader({ title, onTitleChange, saveStatus, onBack, children }: ProjectHeaderProps) {
+export function ProjectHeader({ title, onTitleChange, saveStatus, onBack, backPending, children }: ProjectHeaderProps) {
   return (
     <header className="project-header">
-      <button className="project-back" type="button" onClick={onBack}>
+      <button className="project-back" type="button" disabled={backPending} onClick={onBack}>
         <span aria-hidden="true">←</span> 返回项目
       </button>
       <h1>分镜工作台</h1>

@@ -284,11 +284,12 @@ export function StoryboardTable({ project, onChange, imageActions, tools }: Stor
                         list={lists.get(field.id)?.id}
                         type={inputTypeFor(field)}
                         value={shot.values[field.id] ?? ""}
-                        onChange={(event) =>
-                          onChange(
-                            updateShotValue(project, shot.id, field.id, event.target.value),
-                          )
-                        }
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          onChange((latestProject) =>
+                            updateShotValue(latestProject, shot.id, field.id, value),
+                          );
+                        }}
                       />
                     )}
                   </td>

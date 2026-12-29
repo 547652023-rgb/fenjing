@@ -47,11 +47,13 @@ export function ProjectWorkbench({
   const [role, setRole] = useState<ProjectRole>("editor");
   const [saveStatus, setSaveStatus] = useState<SaveState>("saved");
   const [error, setError] = useState("");
+  const [leaving, setLeaving] = useState(false);
   const versions = useRef(new Map<string, number>());
   const serverProject = useRef<StoryboardProject | null>(null);
   const projectRef = useRef<StoryboardProject | null>(null);
   const dirtyFields = useRef(new Set<string>());
-  const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const cellSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cellSaves = useRef(Promise.resolve(true));
 
   const reload = useCallback(async () => {
     try {
@@ -59,8 +61,26 @@ export function ProjectWorkbench({
         gateway.loadProject(projectId),
         gateway.listProjects(),
       ]);
-      setProject(loaded);
-      projectRef.current = loaded;
+      const draft = projectRef.current;
+      const next = {
+        ...loaded,
+        shots: loaded.shots.map((shot) => {
+          const localShot = draft?.id === loaded.id
+            ? draft.shots.find((candidate) => candidate.id === shot.id)
+            : undefined;
+          if (!localShot) return shot;
+
+          const values = { ...shot.values };
+          for (const field of loaded.fields) {
+            if (dirtyFields.current.has(`${shot.id}:${field.id}`)) {
+              values[field.id] = localShot.values[field.id] ?? "";
+            }
+          }
+          return { ...shot, values };
+        }),
+      };
+      setProject(next);
+      projectRef.current = next;
       serverProject.current = loaded;
       setRole(
         summaries.find((summary) => summary.id === projectId)?.role ?? "editor",
@@ -77,8 +97,8 @@ export function ProjectWorkbench({
   useEffect(() => {
     void reload();
     return () => {
-      saveTimers.current.forEach(clearTimeout);
-      saveTimers.current.clear();
+      if (cellSaveTimer.current !== null) clearTimeout(cellSaveTimer.current);
+      cellSaveTimer.current = null;
     };
   }, [reload]);
 
@@ -156,6 +176,7 @@ export function ProjectWorkbench({
     next: StoryboardProject,
   ) {
     setSaveStatus("saving");
+    let attemptedShot: Shot | undefined;
     try {
       if (
         previous.title !== next.title ||
@@ -188,6 +209,7 @@ export function ProjectWorkbench({
             previousShot &&
             JSON.stringify(previousShot.values) !== JSON.stringify(nextShot.values)
           ) {
+            attemptedShot = nextShot;
             const saved = await gateway.saveShot(
               projectId,
               nextShot,
@@ -212,14 +234,70 @@ export function ProjectWorkbench({
           }
         }
       }
-      setSaveStatus("saved");
+      setSaveStatus(cellSaveTimer.current === null ? "saved" : "saving");
+      return true;
     } catch (caughtError) {
       const code =
         caughtError && typeof caughtError === "object" && "code" in caughtError
           ? caughtError.code
           : "error";
-      setSaveStatus(code === "conflict" ? "conflict" : "error");
+      if (code === "conflict" && attemptedShot) {
+        // Reload the conflicting shot from the server without dropping drafts on other shots.
+        for (const fieldId of Object.keys(attemptedShot.values)) {
+          dirtyFields.current.delete(`${attemptedShot.id}:${fieldId}`);
+        }
+      }
       await reload();
+      setSaveStatus(code === "conflict" ? "conflict" : "error");
+      return false;
+    }
+  }
+
+  function flushCellEdits() {
+    if (cellSaveTimer.current !== null) clearTimeout(cellSaveTimer.current);
+    cellSaveTimer.current = null;
+
+    cellSaves.current = cellSaves.current.then(async () => {
+      const latest = projectRef.current;
+      const server = serverProject.current;
+      if (!latest || !server || latest.id !== projectId || server.id !== projectId) return false;
+
+      const next = {
+        ...server,
+        shots: server.shots.map((shot) => {
+          const edited = latest.shots.find((candidate) => candidate.id === shot.id);
+          if (!edited) return shot;
+
+          const values = { ...shot.values };
+          for (const [fieldId, value] of Object.entries(edited.values)) {
+            if (dirtyFields.current.has(`${shot.id}:${fieldId}`)) values[fieldId] = value;
+          }
+          return { ...shot, values };
+        }),
+      };
+      return persistChange(server, next);
+    });
+    return cellSaves.current;
+  }
+
+  async function returnToProjects() {
+    if (leaving) return;
+    if (dirtyFields.current.size === 0 && cellSaveTimer.current === null) {
+      onBack();
+      return;
+    }
+    setLeaving(true);
+    try {
+      let save = flushCellEdits();
+      while (await save) {
+        if (cellSaveTimer.current === null && cellSaves.current === save) {
+          onBack();
+          return;
+        }
+        save = flushCellEdits();
+      }
+    } finally {
+      setLeaving(false);
     }
   }
 
@@ -248,17 +326,9 @@ export function ProjectWorkbench({
         current.shots.map(({ id }) => id).join("|") ===
           next.shots.map(({ id }) => id).join("|");
       if (onlyCellValuesChanged && !immediate) {
-        changedShots.forEach((changedShot) => {
-          const currentTimer = saveTimers.current.get(changedShot.id);
-          if (currentTimer) clearTimeout(currentTimer);
-          const timer = setTimeout(() => {
-            saveTimers.current.delete(changedShot.id);
-            const latest = projectRef.current;
-            const server = serverProject.current;
-            if (latest && server) void persistChange(server, latest);
-          }, 400);
-          saveTimers.current.set(changedShot.id, timer);
-        });
+        setSaveStatus("saving");
+        if (cellSaveTimer.current !== null) clearTimeout(cellSaveTimer.current);
+        cellSaveTimer.current = setTimeout(() => void flushCellEdits(), 400);
       } else {
         void persistChange(current, next);
       }
@@ -348,7 +418,8 @@ export function ProjectWorkbench({
   return (
     <main className="workbench-shell">
       <ProjectHeader
-        onBack={onBack}
+        onBack={() => void returnToProjects()}
+        backPending={leaving}
         title={project.title}
         saveStatus={saveStatus}
         onTitleChange={(title) =>

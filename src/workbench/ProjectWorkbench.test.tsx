@@ -272,3 +272,47 @@ it("uploads a frame after reloading a shot whose server version has advanced", a
   expect(JSON.parse((await gateway.loadProject(project.id)).shots[0].values.frame))
     .toHaveLength(1);
 });
+
+it("saves edits made during an in-flight save before returning to the project list", async () => {
+  const { gateway, owner, project } = await setupProject();
+  await gateway.addShot(project.id);
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  const saveShot = gateway.saveShot.bind(gateway);
+  let finishSave!: () => void;
+  const pending = new Promise<void>((resolve) => { finishSave = resolve; });
+  vi.spyOn(gateway, "saveShot").mockImplementation(async (...args) => {
+    await pending;
+    return saveShot(...args);
+  });
+  render(<ProjectWorkbench gateway={gateway} projectId={project.id} user={owner} onBack={onBack} />);
+
+  await user.type(await screen.findByLabelText("场景-1"), "清晨街道");
+  await waitFor(() => expect(gateway.saveShot).toHaveBeenCalledOnce());
+  await user.type(screen.getByLabelText("场景-2"), "仓库内景");
+  await user.click(screen.getByRole("button", { name: "返回项目" }));
+  expect(gateway.saveShot).toHaveBeenCalledOnce();
+  expect(onBack).not.toHaveBeenCalled();
+  finishSave();
+
+  await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+  expect((await gateway.loadProject(project.id)).shots.map((shot) => shot.values.scene))
+    .toEqual(["清晨街道", "仓库内景"]);
+});
+
+it("keeps unsaved text in the workbench when saving before return fails", async () => {
+  const { gateway, owner, project } = await setupProject();
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  vi.spyOn(gateway, "saveShot").mockRejectedValueOnce(new Error("network"));
+  render(<ProjectWorkbench gateway={gateway} projectId={project.id} user={owner} onBack={onBack} />);
+
+  await user.type(await screen.findByLabelText("场景-1"), "清晨街道");
+  await user.click(screen.getByRole("button", { name: "返回项目" }));
+  expect(await screen.findByText("保存失败，请检查网络后重试")).toBeVisible();
+  expect(onBack).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("场景-1")).toHaveValue("清晨街道");
+  await user.click(screen.getByRole("button", { name: "返回项目" }));
+  await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+  expect((await gateway.loadProject(project.id)).shots[0].values.scene).toBe("清晨街道");
+});
