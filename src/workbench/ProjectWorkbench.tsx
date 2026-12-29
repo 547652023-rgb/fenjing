@@ -20,7 +20,7 @@ import type {
   Shot,
   StoryboardProject,
 } from "../domain/storyboard";
-import { ensureProductionStatusField, updateShotValue } from "../domain/storyboard";
+import { ensureProductionStatusField, getProductionSummary, updateShotValue } from "../domain/storyboard";
 import {
   createNamedStoryboardView,
   normalizeColumnPresentation,
@@ -81,9 +81,14 @@ export function ProjectWorkbench({
   const [error, setError] = useState("");
   const [columnPresentation, setColumnPresentation] = useState<ColumnPresentation[] | null>(null);
   const [workspaceView, setWorkspaceView] = useState<"table" | "review" | "shoot-plan" | "call-sheet">("table");
-  const [callSheetDate, setCallSheetDate] = useState("");
+  const [lastProductionView, setLastProductionView] = useState<"shoot-plan" | "call-sheet">("shoot-plan");
+  const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
+  const [scrollToShotId, setScrollToShotId] = useState<string | null>(null);
   const [callSheetVersions, setCallSheetVersions] = useState<CallSheetVersion[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
   const [isReadOnlyReview, setIsReadOnlyReview] = useState(false);
+  const manager = useRef<HTMLDetailsElement>(null);
+  const historyRequest = useRef(0);
   const versions = useRef(new Map<string, number>());
   const serverProject = useRef<StoryboardProject | null>(null);
   const projectRef = useRef<StoryboardProject | null>(null);
@@ -165,24 +170,24 @@ export function ProjectWorkbench({
     }, 100);
   }, [reload]);
 
-  const loadCallSheetVersions = useCallback(async (shootDate: string) => {
-    if (!shootDate) {
-      setCallSheetVersions([]);
-      return;
-    }
+  const loadCallSheetVersions = useCallback(async () => {
+    const request = ++historyRequest.current;
+    setHistoryStatus("loading");
     try {
-      setCallSheetVersions(await gateway.listCallSheetVersions(projectId, shootDate));
+      const versions = await gateway.listCallSheetVersions(projectId);
+      if (request !== historyRequest.current) return;
+      setCallSheetVersions(versions);
+      setHistoryStatus("ready");
     } catch {
-      setCallSheetVersions([]);
+      if (request === historyRequest.current) setHistoryStatus("error");
     }
   }, [gateway, projectId]);
 
   useEffect(() => {
-    if (workspaceView !== "call-sheet" || !project) return;
-    const shootDate = callSheetDate || project.scenes.find((scene) => scene.shootDate)?.shootDate || "";
-    if (shootDate !== callSheetDate) setCallSheetDate(shootDate);
-    void loadCallSheetVersions(shootDate);
-  }, [callSheetDate, loadCallSheetVersions, project, workspaceView]);
+    if (workspaceView !== "call-sheet") return;
+    void loadCallSheetVersions();
+    return () => { historyRequest.current += 1; };
+  }, [loadCallSheetVersions, workspaceView]);
 
   function replaceServerShot(server: StoryboardProject, shot: Shot) {
     return {
@@ -511,14 +516,10 @@ export function ProjectWorkbench({
   }
 
   async function publishCallSheet(shootDate: string, snapshot: Record<string, unknown>) {
-    setSaveStatus("saving");
-    try {
-      const published = await gateway.publishCallSheet(projectId, shootDate, snapshot);
-      setCallSheetVersions((current) => [published, ...current]);
-      setSaveStatus("saved");
-    } catch {
-      setSaveStatus("error");
-    }
+    const published = await gateway.publishCallSheet(projectId, shootDate, snapshot);
+    historyRequest.current += 1;
+    setCallSheetVersions((current) => [published, ...current.filter((version) => version.id !== published.id)]);
+    setHistoryStatus("ready");
   }
 
   async function assignShotsToScene(shotIds: string[], sceneId: string | null) {
@@ -655,9 +656,23 @@ export function ProjectWorkbench({
     return <main className="centered-state" role="status">正在加载项目…</main>;
   }
 
-  const callSheetDeliveryLabel = workspaceView === "call-sheet" && callSheetDate && callSheetVersions[0]
-    ? `拍摄通告 · ${callSheetDate} · V${callSheetVersions[0].versionNumber}`
-    : undefined;
+  const isProduction = workspaceView === "shoot-plan" || workspaceView === "call-sheet";
+  const summary = getProductionSummary(project);
+  function openManagerAction(show: () => void) {
+    if (manager.current) manager.current.open = false;
+    show();
+  }
+
+  function openTable(shotId = selectedShotId) {
+    setSelectedShotId(shotId);
+    setScrollToShotId(shotId);
+    setWorkspaceView("table");
+  }
+
+  function openProduction(view: "shoot-plan" | "call-sheet") {
+    setLastProductionView(view);
+    setWorkspaceView(view);
+  }
   const fieldSettingsProject = columnPresentation
     ? {
         ...project,
@@ -679,41 +694,47 @@ export function ProjectWorkbench({
           </div>
           <button type="button" onClick={() => setIsReadOnlyReview(false)}>退出审阅模式</button>
         </header>
-        <StoryboardReview project={project} />
+        <StoryboardReview project={project} selectedShotId={selectedShotId} onSelectShot={setSelectedShotId} />
       </main>
     );
   }
 
   return (
-    <main className="workbench-shell studio-shell">
+    <main className="workbench-shell studio-shell workbench-project">
       <ProjectHeader
         title={project.title}
         saveStatus={saveStatus}
+        onBack={onBack}
         onTitleChange={(title) =>
           updateProject((current) => ({ ...current, title }))
         }
-      />
-      <div className="workbench-actions">
-        <div className="workbench-actions__group">
-          <button className="button-secondary" type="button" onClick={onBack}>返回项目</button>
-          <span className="workbench-actions__account">{user.email}</span>
-        </div>
-        <div className="workbench-actions__group">
-          {role === "owner" ? <button type="button" onClick={() => setShowMemberManager(true)}>成员管理</button> : null}
-          <button type="button" onClick={() => setShowFieldSettings(true)}>字段设置</button>
-          <button type="button" onClick={() => setShowProjectSettings(true)}>项目设置</button>
-          <button type="button" onClick={() => { setTemplateMessage(""); setShowSaveTemplate(true); }}>保存为模板</button>
-          <button type="button" onClick={() => setIsReadOnlyReview(true)}>进入审阅模式</button>
-        </div>
-        <div className="workbench-actions__group workbench-actions__group--delivery"><ExportActions project={project} documentLabel={callSheetDeliveryLabel} /></div>
-      </div>
+      >
+        <details className="project-management" ref={manager} onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={(event) => {
+          if (event.key === "Escape" && event.currentTarget.open) {
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }
+        }}>
+          <summary>项目管理</summary>
+          <div className="project-management__panel">
+            {role === "owner" ? <button type="button" onClick={() => openManagerAction(() => setShowMemberManager(true))}>成员管理</button> : null}
+            <button type="button" onClick={() => openManagerAction(() => setShowFieldSettings(true))}>字段设置</button>
+            <button type="button" onClick={() => openManagerAction(() => setShowProjectSettings(true))}>项目设置</button>
+            <button type="button" onClick={() => openManagerAction(() => { setTemplateMessage(""); setShowSaveTemplate(true); })}>保存为模板</button>
+            <button type="button" onClick={() => openManagerAction(() => setIsReadOnlyReview(true))}>进入审阅模式</button>
+          </div>
+        </details>
+        {workspaceView !== "call-sheet" ? <ExportActions project={project} /> : null}
+      </ProjectHeader>
       <nav aria-label="工作台视图" className="workspace-view-switcher">
         <button
           aria-pressed={workspaceView === "table"}
           type="button"
-          onClick={() => setWorkspaceView("table")}
+          onClick={() => workspaceView !== "table" && openTable()}
         >
-          工作台
+          镜头表
         </button>
         <button
           aria-pressed={workspaceView === "review"}
@@ -722,9 +743,13 @@ export function ProjectWorkbench({
         >
           故事板
         </button>
-        <button aria-pressed={workspaceView === "shoot-plan"} type="button" onClick={() => setWorkspaceView("shoot-plan")}>拍摄计划</button>
-        <button aria-pressed={workspaceView === "call-sheet"} type="button" onClick={() => setWorkspaceView("call-sheet")}>拍摄通告</button>
+        <button aria-pressed={isProduction} type="button" onClick={() => openProduction(lastProductionView)}>制作</button>
+        <span className="workspace-view-switcher__facts">{project.aspectRatio || "16:9"} · {summary.shotCount} 镜 · {summary.estimatedRuntimeSeconds} 秒</span>
       </nav>
+      {isProduction ? <nav aria-label="制作视图" className="production-view-switcher">
+        <button aria-pressed={workspaceView === "shoot-plan"} type="button" onClick={() => openProduction("shoot-plan")}>拍摄计划</button>
+        <button aria-pressed={workspaceView === "call-sheet"} type="button" onClick={() => openProduction("call-sheet")}>拍摄通告</button>
+      </nav> : null}
       {templateMessage ? (
         <p
           aria-label="模板保存状态"
@@ -747,6 +772,9 @@ export function ProjectWorkbench({
           onUpdateScene={updateScene}
           project={project}
           onChange={updateProject}
+          activeShotId={selectedShotId}
+          onActiveShotChange={setSelectedShotId}
+          scrollToShotId={scrollToShotId}
           columnPresentation={columnPresentation ?? undefined}
           onColumnPresentationChange={handleColumnPresentationChange}
           canSetProjectDefaultView={role === "owner"}
@@ -755,18 +783,17 @@ export function ProjectWorkbench({
       ) : workspaceView === "review" ? (
         <StoryboardReview
           project={project}
-          onReviewStateChange={(shotId, state) => {
-            updateProject((current) => ({
-              ...current,
-              shots: current.shots.map((shot) => (
-                shot.id === shotId
-                  ? { ...shot, values: { ...shot.values, productionStatus: state } }
-                  : shot
-              )),
-            }));
-          }}
+          selectedShotId={selectedShotId}
+          onSelectShot={setSelectedShotId}
+          onShowInTable={openTable}
+          onReviewStateChange={(shotId, state) => updateProject((current) => updateShotValue(current, shotId, "productionStatus", state))}
+          onNotesChange={(shotId, notes) => updateProject((current) => updateShotValue(current, shotId, "notes", notes))}
         />
-      ) : workspaceView === "shoot-plan" ? <ShootPlan project={project} onUpdateScene={updateScene} /> : <CallSheet project={project} versions={callSheetVersions} onPublish={publishCallSheet} onDateChange={(shootDate) => setCallSheetDate(shootDate)} />}
+      ) : <div className="workbench-production">
+        {workspaceView === "shoot-plan" ? <ShootPlan project={project} onUpdateScene={updateScene} /> : (
+          <CallSheet project={project} versions={callSheetVersions} onPublish={publishCallSheet} historyStatus={historyStatus} onRetryHistory={() => void loadCallSheetVersions()} />
+        )}
+      </div>}
       {showFieldSettings ? (
         <FieldSettings
           project={fieldSettingsProject}

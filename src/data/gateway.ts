@@ -94,7 +94,7 @@ export interface StoryboardGateway {
   loadProject(projectId: string): Promise<StoryboardProject>;
   getProjectDefaultView(projectId: string): Promise<ColumnPresentation[] | null>;
   setProjectDefaultView(projectId: string, presentation: ColumnPresentation[]): Promise<void>;
-  listCallSheetVersions(projectId: string, shootDate: string): Promise<CallSheetVersion[]>;
+  listCallSheetVersions(projectId: string, shootDate?: string): Promise<CallSheetVersion[]>;
   publishCallSheet(projectId: string, shootDate: string, snapshot: Record<string, unknown>): Promise<CallSheetVersion>;
   createScene(projectId: string, input: CreateSceneInput): Promise<StoryboardScene>;
   updateScene(projectId: string, scene: StoryboardScene): Promise<void>;

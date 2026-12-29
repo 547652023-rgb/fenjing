@@ -500,11 +500,12 @@ export class FakeStoryboardGateway implements StoryboardGateway {
     this.emit(projectId, { type: "project.changed" });
   }
 
-  async listCallSheetVersions(projectId: string, shootDate: string): Promise<CallSheetVersion[]> {
+  async listCallSheetVersions(projectId: string, shootDate?: string): Promise<CallSheetVersion[]> {
     this.requireProjectMember(projectId);
-    return (this.callSheetVersions.get(`${projectId}:${shootDate}`) ?? [])
-      .slice()
-      .sort((left, right) => right.versionNumber - left.versionNumber)
+    const versions = shootDate ? this.callSheetVersions.get(`${projectId}:${shootDate}`) ?? []
+      : [...this.callSheetVersions.values()].flat().filter((version) => version.projectId === projectId);
+    return versions.slice().sort((left, right) =>
+      right.shootDate.localeCompare(left.shootDate) || right.versionNumber - left.versionNumber)
       .map((version) => ({ ...version, snapshot: structuredClone(version.snapshot) }));
   }
 

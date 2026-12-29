@@ -82,6 +82,7 @@ it("applies field visibility changes to the active storyboard columns after savi
   await screen.findByDisplayValue("广告片");
   expect(screen.getByRole("columnheader", { name: "内容" })).toBeVisible();
 
+  await user.click(screen.getByText("项目管理", { exact: true }));
   await user.click(screen.getByRole("button", { name: "字段设置" }));
   await user.click(screen.getByLabelText("显示-内容"));
   await user.click(screen.getByRole("button", { name: "保存更改" }));
@@ -106,6 +107,7 @@ it("replaces an older personal column view with the saved field visibility", asy
   render(<ProjectWorkbench gateway={gateway} onBack={vi.fn()} projectId={project.id} user={owner} />);
 
   expect(await screen.findByRole("columnheader", { name: "摄影机装备" })).toBeVisible();
+  await user.click(screen.getByText("项目管理", { exact: true }));
   await user.click(screen.getByRole("button", { name: "字段设置" }));
   await user.click(screen.getByLabelText("显示-摄影机装备"));
   await user.click(screen.getByRole("button", { name: "保存更改" }));
@@ -130,6 +132,7 @@ it("shows the active column visibility in field settings when an older view diff
   render(<ProjectWorkbench gateway={gateway} onBack={vi.fn()} projectId={project.id} user={owner} />);
 
   await screen.findByRole("columnheader", { name: "摄影机装备" });
+  await user.click(screen.getByText("项目管理", { exact: true }));
   await user.click(screen.getByRole("button", { name: "字段设置" }));
 
   expect(screen.getByLabelText("显示-摄影机装备")).toBeChecked();
@@ -184,7 +187,8 @@ it("saves a shoot-day assignment without changing storyboard shot order", async 
   render(<ProjectWorkbench gateway={gateway} onBack={vi.fn()} projectId={project.id} user={owner} />);
 
   await screen.findByDisplayValue("广告片");
-  await user.click(screen.getByRole("button", { name: "拍摄计划" }));
+  await user.click(screen.getByRole("button", { name: "制作" }));
+  expect(screen.getByRole("button", { name: "拍摄计划" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.change(screen.getByLabelText(`设置场次 ${scene.number} 拍摄日`), { target: { value: "2026-08-13" } });
 
   await waitFor(async () => {
@@ -201,7 +205,9 @@ it("publishes a call-sheet snapshot through the active project gateway", async (
   render(<ProjectWorkbench gateway={gateway} onBack={vi.fn()} projectId={project.id} user={owner} />);
 
   await screen.findByDisplayValue("广告片");
+  await user.click(screen.getByRole("button", { name: "制作" }));
   await user.click(screen.getByRole("button", { name: "拍摄通告" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "发布 V1" })).toBeEnabled());
   await user.click(screen.getByRole("button", { name: "发布 V1" }));
 
   await waitFor(async () => {
@@ -210,7 +216,7 @@ it("publishes a call-sheet snapshot through the active project gateway", async (
     ]);
   });
   expect(await screen.findByText("V1 · 当前版本")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "导出文件" }));
+  await user.click(screen.getByRole("button", { name: "下载已发布 V1" }));
   expect(screen.getByText("拍摄通告 · 2026-08-13 · V1")).toBeVisible();
 });
 
@@ -241,6 +247,7 @@ it("saves the current project as a template without altering the project", async
   );
 
   await screen.findByDisplayValue("广告片");
+  await user.click(screen.getByText("项目管理", { exact: true }));
   await user.click(screen.getByRole("button", { name: "保存为模板" }));
   await user.type(screen.getByLabelText("模板名称"), "拍摄模板");
   await user.click(screen.getByRole("button", { name: "保存模板" }));
@@ -276,6 +283,7 @@ it("shows an error when saving the current project as a template fails", async (
   );
 
   await screen.findByDisplayValue("广告片");
+  await user.click(screen.getByText("项目管理", { exact: true }));
   await user.click(screen.getByRole("button", { name: "保存为模板" }));
   await user.type(screen.getByLabelText("模板名称"), "拍摄模板");
   await user.click(screen.getByRole("button", { name: "保存模板" }));
@@ -302,6 +310,7 @@ it("persists a title edit and project-specific notes options", async () => {
   const title = await screen.findByLabelText("项目名称");
   await user.clear(title);
   await user.type(title, "新版广告片");
+  await user.click(screen.getByText("项目管理", { exact: true }));
   await user.click(screen.getByRole("button", { name: "字段设置" }));
   await user.click(screen.getByRole("button", { name: "设置备注下拉选项" }));
   await user.type(screen.getByLabelText("新增备注选项"), "补拍");
@@ -333,6 +342,7 @@ it("shows member management only to the project owner", async () => {
       user={{ id: "user-2", email: "owner@example.com" }}
     />,
   );
+  await userEvent.click(await screen.findByText("项目管理", { exact: true }));
   expect(await screen.findByRole("button", { name: "成员管理" })).toBeVisible();
   ownerView.unmount();
 
@@ -630,7 +640,7 @@ it("saves a storyboard approval into the production status shown in the workbenc
   await screen.findByDisplayValue("广告片");
   await user.click(screen.getByRole("button", { name: "故事板" }));
   await user.click(screen.getByRole("button", { name: "确认镜头 1" }));
-  await user.click(screen.getByRole("button", { name: "工作台" }));
+  await user.click(screen.getByRole("button", { name: "镜头表" }));
 
   expect(await screen.findByRole("combobox", { name: "制作状态-1" })).toHaveValue("已确认");
 });
@@ -643,9 +653,28 @@ it("enters a read-only storyboard review without project editing controls", asyn
   );
 
   await screen.findByDisplayValue("广告片");
+  await user.click(screen.getByText("项目管理", { exact: true }));
   await user.click(screen.getByRole("button", { name: "进入审阅模式" }));
 
   expect(await screen.findByRole("main", { name: "只读故事板审阅" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "字段设置" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "确认镜头 1" })).not.toBeInTheDocument();
+});
+
+it("retains the selected shot and reveals its collapsed scene when returning to the table", async () => {
+  const { gateway, owner, project } = await setupProject();
+  const scene = await gateway.createScene(project.id, { name: "场次一" });
+  const added = await gateway.addShot(project.id);
+  await gateway.saveShot(project.id, { ...added.shot, sceneId: scene.id }, added.version);
+  await gateway.updateScene(project.id, { ...scene, collapsed: true });
+  const user = userEvent.setup();
+  render(<ProjectWorkbench gateway={gateway} onBack={vi.fn()} projectId={project.id} user={owner} />);
+
+  await user.click(await screen.findByRole("button", { name: "故事板" }));
+  await user.click(screen.getByRole("button", { name: "查看镜头 2 详情" }));
+  await user.click(screen.getByRole("button", { name: "在镜头表中定位" }));
+  expect(screen.getByRole("row", { name: `镜头 ${added.shot.id}` })).toHaveClass("storyboard-table__active-shot");
+  await user.click(screen.getByRole("button", { name: `收起场次 ${scene.number}` }));
+  expect(screen.queryByRole("row", { name: `镜头 ${added.shot.id}` })).not.toBeInTheDocument();
+  expect((await gateway.loadProject(project.id)).scenes[0].collapsed).toBe(true);
 });

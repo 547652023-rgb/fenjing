@@ -174,9 +174,9 @@ function rootRelationshipsXml(): string {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
 }
 
-function workbookXml(): string {
+function workbookXml(isCallSheet: boolean): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="分镜表" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${isCallSheet ? "拍摄通告" : "分镜表"}" sheetId="1" r:id="rId1"/></sheets></workbook>`;
 }
 
 function workbookRelationshipsXml(): string {
@@ -189,7 +189,7 @@ function stylesXml(): string {
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF70AD47"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 }
 
-function worksheetXml(model: ExportModel, failedCells: Set<string>, hasLogo: boolean): string {
+function worksheetXml(model: ExportModel, failedCells: Set<string>, hasLogo: boolean, isCallSheet: boolean): string {
   const lastColumn = columnName(Math.max(0, model.fields.length - 1));
   const metadataRows = 3;
   const lastRow = Math.max(metadataRows + 1, model.rows.length + metadataRows + 1);
@@ -200,7 +200,7 @@ function worksheetXml(model: ExportModel, failedCells: Set<string>, hasLogo: boo
   const metadata = [
     inlineCell(0, 1, `项目名称：${model.title}`),
     inlineCell(0, 2, `画幅比例：${model.aspectRatio}`),
-    inlineCell(0, 3, `镜头总数：${model.shotCount}`),
+    inlineCell(0, 3, `${isCallSheet ? "通告条目" : "镜头总数"}：${model.shotCount}`),
   ].join("");
   const rows = model.rows.map((row, rowIndex) => {
     const excelRow = rowIndex + metadataRows + 2;
@@ -304,10 +304,11 @@ export async function buildXlsxPackage(
   const files = new Map<string, Uint8Array>();
   files.set("[Content_Types].xml", encoder.encode(contentTypesXml()));
   files.set("_rels/.rels", encoder.encode(rootRelationshipsXml()));
-  files.set("xl/workbook.xml", encoder.encode(workbookXml()));
+  const isCallSheet = options.documentType === "call-sheet";
+  files.set("xl/workbook.xml", encoder.encode(workbookXml(isCallSheet)));
   files.set("xl/_rels/workbook.xml.rels", encoder.encode(workbookRelationshipsXml()));
   files.set("xl/styles.xml", encoder.encode(stylesXml()));
-  files.set("xl/worksheets/sheet1.xml", encoder.encode(worksheetXml(model, failedCells, Boolean(logo))));
+  files.set("xl/worksheets/sheet1.xml", encoder.encode(worksheetXml(model, failedCells, Boolean(logo), isCallSheet)));
   files.set("xl/worksheets/_rels/sheet1.xml.rels", encoder.encode(worksheetRelationshipsXml(Boolean(logo))));
   files.set("xl/drawings/drawing1.xml", encoder.encode(drawingXml(anchors)));
   files.set("xl/drawings/_rels/drawing1.xml.rels", encoder.encode(drawingRelationshipsXml(images)));

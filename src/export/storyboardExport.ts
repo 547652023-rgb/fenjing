@@ -24,7 +24,7 @@ export type ExportLogo = {
   type: "image/png" | "image/jpeg" | "image/webp";
 };
 
-export type ExportOptions = { logo?: ExportLogo; documentLabel?: string };
+export type ExportOptions = { logo?: ExportLogo; documentLabel?: string; documentType?: "call-sheet" };
 
 export function buildExportModel(project: StoryboardProject): ExportModel {
   const fields = project.fields

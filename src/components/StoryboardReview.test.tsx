@@ -57,7 +57,7 @@ it("opens the selected frame in a review lightbox", async () => {
   const user = userEvent.setup();
 
   render(<StoryboardReview project={project} />);
-  await user.click(screen.getByRole("button", { name: "查看镜头 1 画面" }));
+  await user.click(screen.getByRole("button", { name: "放大镜头 1 画面" }));
 
   const dialog = screen.getByRole("dialog", { name: "镜头 1 画面审阅" });
   expect(dialog).toBeVisible();
@@ -79,7 +79,7 @@ it("moves the lightbox to the next storyboard frame", async () => {
   const user = userEvent.setup();
 
   render(<StoryboardReview project={project} />);
-  await user.click(screen.getByRole("button", { name: "查看镜头 1 画面" }));
+  await user.click(screen.getByRole("button", { name: "放大镜头 1 画面" }));
   await user.click(screen.getByRole("button", { name: "下一镜头" }));
 
   expect(screen.getByRole("dialog", { name: "镜头 2 画面审阅" })).toBeVisible();
@@ -100,7 +100,7 @@ it("groups cards by scene and skips shots without frames during lightbox navigat
   render(<StoryboardReview project={project} />);
   expect(screen.getByRole("heading", { name: "场次 01 · 酒馆内景" })).toBeVisible();
   expect(screen.getByRole("heading", { name: "未分组镜头" })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "查看镜头 1 画面" }));
+  await user.click(screen.getByRole("button", { name: "放大镜头 1 画面" }));
   await user.click(screen.getByRole("button", { name: "下一镜头" }));
 
   expect(screen.getByRole("dialog", { name: "镜头 3 画面审阅" })).toBeVisible();
@@ -115,4 +115,20 @@ it("reports an approved review state for the selected shot", async () => {
   await user.click(screen.getByRole("button", { name: "确认镜头 1" }));
 
   expect(onReviewStateChange).toHaveBeenCalledWith("1", "已确认");
+});
+
+it("keeps the portrait project ratio and previews the selected alternate without changing shots", async () => {
+  const project = createProject();
+  project.aspectRatio = "9:16";
+  project.shots[0].values.frame = JSON.stringify(["main", "alternate"].map((name, position) => ({
+    path: name, name, position, url: `https://example.com/${name}.png`,
+  })));
+  const user = userEvent.setup();
+  render(<StoryboardReview project={project} />);
+  expect(screen.getByRole("region", { name: "故事板审阅" })).toHaveStyle("--frame-ratio: 9 / 16");
+  const detail = screen.getByRole("complementary", { name: "镜头详情" });
+  await user.click(within(detail).getByRole("button", { name: "备选 1" }));
+  expect(within(detail).getByRole("img", { name: "镜头 1 画面" })).toHaveAttribute("src", "https://example.com/alternate.png");
+  await user.click(within(detail).getByRole("button", { name: "放大镜头 1 画面" }));
+  expect(within(screen.getByRole("dialog")).getByRole("img")).toHaveAttribute("src", "https://example.com/alternate.png");
 });

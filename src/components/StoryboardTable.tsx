@@ -76,6 +76,9 @@ type StoryboardTableProps = {
   onColumnPresentationChange?: (presentation: ColumnPresentation[]) => void;
   canSetProjectDefaultView?: boolean;
   onSetProjectDefaultView?: (presentation: ColumnPresentation[]) => void | Promise<void>;
+  activeShotId?: string | null;
+  onActiveShotChange?: (shotId: string) => void;
+  scrollToShotId?: string | null;
 };
 
 export function parseRemoteImages(value: string): RemoteImage[] {
@@ -134,6 +137,9 @@ export function StoryboardTable({
   onColumnPresentationChange,
   canSetProjectDefaultView = false,
   onSetProjectDefaultView,
+  activeShotId: suppliedActiveShotId,
+  onActiveShotChange,
+  scrollToShotId,
 }: StoryboardTableProps) {
   const [draggedShotId, setDraggedShotId] = useState<string | null>(null);
   const [selectedShotIds, setSelectedShotIds] = useState<string[]>([]);
@@ -141,7 +147,10 @@ export function StoryboardTable({
   const [batchFieldValue, setBatchFieldValue] = useState("");
   const [batchSceneId, setBatchSceneId] = useState("");
   const [isCreationMenuOpen, setIsCreationMenuOpen] = useState(false);
-  const [activeShotId, setActiveShotId] = useState<string | null>(null);
+  const [localActiveShotId, setActiveShotId] = useState<string | null>(null);
+  const activeShotId = suppliedActiveShotId ?? localActiveShotId;
+  const rows = useRef(new Map<string, HTMLTableRowElement>());
+  const [revealedShotId, setRevealedShotId] = useState(scrollToShotId);
   const [openRowMenuShotId, setOpenRowMenuShotId] = useState<string | null>(null);
   const [focusShotId, setFocusShotId] = useState<string | null>(null);
   const [sceneEditorId, setSceneEditorId] = useState<string | null>(null);
@@ -154,6 +163,10 @@ export function StoryboardTable({
     normalizeColumnPresentation(project.fields, suppliedPresentation),
   );
   const editableCellRefs = useRef(new Map<string, HTMLElement>());
+  useEffect(() => {
+    if (!scrollToShotId) return;
+    rows.current.get(scrollToShotId)?.scrollIntoView?.({ block: "center", inline: "nearest" });
+  }, [scrollToShotId]);
   const visibleFields = columnPresentation
     .filter((column) => column.visible)
     .sort((left, right) => left.order - right.order)
@@ -173,7 +186,10 @@ export function StoryboardTable({
   });
   const allSelected =
     filteredShots.length > 0 && filteredShots.every((shot) => selectedShotIds.includes(shot.id));
-  const scenesById = new Map(project.scenes.map((scene) => [scene.id, scene]));
+  const revealedSceneId = project.shots.find((shot) => shot.id === revealedShotId)?.sceneId;
+  const scenesById = new Map(project.scenes.map((scene) => [
+    scene.id, scene.id === revealedSceneId && scene.collapsed ? { ...scene, collapsed: false } : scene,
+  ]));
   const sceneShotIds = new Map<string, string>();
   const sceneShotCounts = new Map<string, number>();
   let firstUngroupedShotId: string | null = null;
@@ -393,6 +409,10 @@ export function StoryboardTable({
                 className="scene-group-row__toggle"
                 type="button"
                 onClick={() => {
+                  if (scene.id === revealedSceneId && project.scenes.find((candidate) => candidate.id === scene.id)?.collapsed) {
+                    setRevealedShotId(null);
+                    return;
+                  }
                   const nextScene = { ...scene, collapsed: !scene.collapsed };
                   if (onUpdateScene) void onUpdateScene(nextScene);
                   else onChange((current) => toggleSceneCollapsed(current, scene.id));
@@ -697,7 +717,9 @@ export function StoryboardTable({
                   : null}
                 {scene?.collapsed ? null : <tr
                 aria-label={`镜头 ${shot.id}`}
-                onFocusCapture={() => setActiveShotId(shot.id)}
+                className={shot.id === activeShotId ? "storyboard-table__active-shot" : undefined}
+                ref={(row) => { if (row) rows.current.set(shot.id, row); else rows.current.delete(shot.id); }}
+                onFocusCapture={() => { setActiveShotId(shot.id); onActiveShotChange?.(shot.id); }}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => {
                   if (draggedShotId === null) {

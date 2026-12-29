@@ -362,7 +362,7 @@ export async function renderPdfPages(
       context.font = `14px ${FONT_FAMILY}`;
       context.textAlign = "left";
       context.fillText(
-        `画幅比例：${layout.aspectRatio}    镜头总数：${layout.shotCount}`,
+        `画幅比例：${layout.aspectRatio}    ${options.documentType === "call-sheet" ? "通告条目" : "镜头总数"}：${layout.shotCount}`,
         PAGE_MARGIN,
         PAGE_MARGIN + TITLE_HEIGHT + 16,
       );

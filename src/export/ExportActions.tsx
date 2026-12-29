@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { StoryboardProject } from "../domain/storyboard";
 import { exportStoryboardExcel } from "./excelExport";
 import { exportStoryboardPdf } from "./pdfExport";
@@ -7,6 +7,8 @@ import type { ExportLogo, ExportOptions } from "./storyboardExport";
 type ExportActionsProps = {
   project: StoryboardProject;
   documentLabel?: string;
+  documentType?: ExportOptions["documentType"];
+  triggerLabel?: string;
   exportExcel?: (project: StoryboardProject, options?: ExportOptions) => Promise<void>;
   exportPdf?: (project: StoryboardProject, options?: ExportOptions) => Promise<void>;
 };
@@ -14,6 +16,8 @@ type ExportActionsProps = {
 export function ExportActions({
   project,
   documentLabel,
+  documentType,
+  triggerLabel,
   exportExcel = exportStoryboardExcel,
   exportPdf = exportStoryboardPdf,
 }: ExportActionsProps) {
@@ -21,6 +25,8 @@ export function ExportActions({
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const [logo, setLogo] = useState<ExportLogo | undefined>();
+  const titleId = useId();
+  const isCallSheet = documentType === "call-sheet";
 
   useEffect(() => () => {
     if (logo) URL.revokeObjectURL(logo.url);
@@ -52,7 +58,8 @@ export function ExportActions({
     setActive(format);
     setError("");
     try {
-      await (format === "excel" ? exportExcel(project, { logo, documentLabel }) : exportPdf(project, { logo, documentLabel }));
+      const options = { logo, documentLabel, ...(documentType ? { documentType } : {}) };
+      await (format === "excel" ? exportExcel(project, options) : exportPdf(project, options));
       close();
     } catch {
       setError("导出失败，请稍后重试");
@@ -63,13 +70,13 @@ export function ExportActions({
 
   return (
     <div className="export-actions">
-      <button aria-label="导出文件" type="button" onClick={() => setOpen(true)}>导出交付</button>
+      <button aria-label={triggerLabel ?? "导出文件"} type="button" onClick={() => setOpen(true)}>{triggerLabel ?? "导出交付"}</button>
       {open ? <div className="export-overlay">
-        <section className="export-dialog" role="dialog" aria-modal="true" aria-labelledby="export-dialog-title">
+        <section className="export-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
           <header className="export-dialog__header">
             <div>
               <p className="export-dialog__kicker">DELIVERY ROOM</p>
-              <h2 id="export-dialog-title">导出交付</h2>
+              <h2 id={titleId}>导出交付</h2>
             </div>
             <button aria-label="关闭导出交付" className="export-dialog__close" disabled={active !== null} type="button" onClick={close}>×</button>
           </header>
@@ -77,7 +84,7 @@ export function ExportActions({
             <div><dt>项目</dt><dd>{project.title}</dd></div>
             {documentLabel ? <div><dt>交付版本</dt><dd>{documentLabel}</dd></div> : null}
             <div><dt>画幅</dt><dd>{project.aspectRatio || "16:9"}</dd></div>
-            <div><dt>镜头</dt><dd>{project.shots.length} 个</dd></div>
+            <div><dt>{isCallSheet ? "通告条目" : "镜头"}</dt><dd>{project.shots.length} 个</dd></div>
           </dl>
           <label className="export-dialog__logo">
             <span>本次导出 Logo</span>
@@ -87,10 +94,10 @@ export function ExportActions({
           {error ? <p className="export-actions__error" role="alert">{error}</p> : null}
           <div className="export-dialog__formats">
             <button className="export-format-option" disabled={active !== null} type="button" onClick={() => void run("excel")}>
-              <span>Excel</span><strong>可编辑镜头清单</strong><small>{active === "excel" ? "正在生成文件…" : "供制片、排期与现场协作使用"}</small>
+              <span>Excel</span><strong>{isCallSheet ? "可编辑拍摄通告" : "可编辑镜头清单"}</strong><small>{active === "excel" ? "正在生成文件…" : "供制片、排期与现场协作使用"}</small>
             </button>
             <button className="export-format-option export-format-option--dark" disabled={active !== null} type="button" onClick={() => void run("pdf")}>
-              <span>PDF</span><strong>审阅用制片稿</strong><small>{active === "pdf" ? "正在生成文件…" : "供导演、客户与团队确认使用"}</small>
+              <span>PDF</span><strong>{isCallSheet ? "拍摄通告文件" : "审阅用制片稿"}</strong><small>{active === "pdf" ? "正在生成文件…" : "供导演、客户与团队确认使用"}</small>
             </button>
           </div>
           <div className="export-dialog__footer"><span>文件将在浏览器中下载</span><button className="button-quiet" disabled={active !== null} type="button" onClick={close}>取消</button></div>

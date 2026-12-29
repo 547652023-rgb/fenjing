@@ -633,8 +633,10 @@ class SupabaseStoryboardGateway implements StoryboardGateway {
     if (result.error) throw mapSupabaseError(result.error);
   }
 
-  async listCallSheetVersions(projectId: string, shootDate: string): Promise<CallSheetVersion[]> {
-    const rows = requireData<any[]>(await this.client.from("call_sheet_versions").select("id,project_id,shoot_date,version_number,snapshot,published_by,published_at").eq("project_id", projectId).eq("shoot_date", shootDate).order("version_number", { ascending: false }));
+  async listCallSheetVersions(projectId: string, shootDate?: string): Promise<CallSheetVersion[]> {
+    let query = this.client.from("call_sheet_versions").select("id,project_id,shoot_date,version_number,snapshot,published_by,published_at").eq("project_id", projectId);
+    query = shootDate ? query.eq("shoot_date", shootDate) : query.order("shoot_date", { ascending: false });
+    const rows = requireData<any[]>(await query.order("version_number", { ascending: false }));
     return rows.map((row) => ({ id: row.id, projectId: row.project_id, shootDate: row.shoot_date, versionNumber: row.version_number, snapshot: row.snapshot, publishedBy: row.published_by, publishedAt: row.published_at }));
   }
 
