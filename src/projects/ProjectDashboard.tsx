@@ -15,6 +15,7 @@ import type {
   StoryboardTemplate,
 } from "../domain/models";
 import { projectToTemplateSnapshot } from "../domain/templates";
+import { PlatformBrand } from "../components/PlatformBrand";
 import { LocalImportPrompt } from "../migration/LocalImportPrompt";
 import {
   ProjectHomeSidebar,
@@ -516,8 +517,8 @@ export function ProjectDashboard({
   return (
     <main className="dashboard-shell">
       <header className="dashboard-header">
-        <div>
-          <p className="project-header__eyebrow">Storyboard Workbench</p>
+        <div className="dashboard-header__identity">
+          <PlatformBrand />
           <h1>我的项目</h1>
         </div>
         <div className="dashboard-account">
@@ -544,7 +545,6 @@ export function ProjectDashboard({
         <section className="project-home-content" aria-labelledby="project-home-title">
           <div className="dashboard-toolbar">
             <div>
-              <p className="project-header__eyebrow">当前视图</p>
               <h2 id="project-home-title">{scopeTitle}</h2>
               <p>{loading ? "正在加载项目…" : `共 ${visibleProjects.length} 个项目`}</p>
             </div>
